@@ -43,19 +43,50 @@ export function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState<boolean>(false);
   const [pendingArchiveCard, setPendingArchiveCard] = useState<{ subjectName: string; card: PrayerCard } | null>(null);
-  const [archiveToast, setArchiveToast] = useState<{ subjectName: string; card: PrayerCard; text: string } | null>(null);
+  const [archiveToast, setArchiveToast] = useState<{ subjectName: string; card: PrayerCard; archivedCards: PrayerCard[]; text: string } | null>(null);
   const [currentFilePath, setCurrentFilePath] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [saveStatus, setSaveStatus] = useState<'synced' | 'saving'>('synced');
 
-  // Auto-dismiss archive toast notification after 5 seconds
-  useEffect(() => {
-    if (!archiveToast) return;
-    const timer = setTimeout(() => {
+  const toastTimerRef = useRef<number | null>(null);
+  const toastStartTimeRef = useRef<number>(0);
+  const toastRemainingTimeRef = useRef<number>(5000);
+  const [archiveToastKey, setArchiveToastKey] = useState<number>(0);
+
+  const showDashboardUndoToast = (toastData: { subjectName: string; card: PrayerCard; archivedCards: PrayerCard[]; text: string }) => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setArchiveToast(toastData);
+    setArchiveToastKey(prev => prev + 1);
+    toastRemainingTimeRef.current = 5000;
+    toastStartTimeRef.current = Date.now();
+
+    toastTimerRef.current = window.setTimeout(() => {
       setArchiveToast(null);
+      toastTimerRef.current = null;
     }, 5000);
-    return () => clearTimeout(timer);
-  }, [archiveToast]);
+  };
+
+  const handleToastMouseEnter = () => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const elapsed = Date.now() - toastStartTimeRef.current;
+    toastRemainingTimeRef.current = Math.max(1500, toastRemainingTimeRef.current - elapsed);
+  };
+
+  const handleToastMouseLeave = () => {
+    toastStartTimeRef.current = Date.now();
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setArchiveToast(null);
+      toastTimerRef.current = null;
+    }, toastRemainingTimeRef.current);
+  };
 
   // Load state on launch and automatically sync daily rotation
   useEffect(() => {
@@ -258,13 +289,28 @@ export function App() {
     const { updatedCategories, archivedCards } = moveCardsToArchive(prayerData.Categories, subjectName, card, isEntireThread);
     persistState({ ...prayerData, Categories: updatedCategories });
 
-    // Show toast notification with option to also celebrate in Thanksgiving
-    const archivedItem = archivedCards[0] || card;
-    setArchiveToast({
-      subjectName,
-      card: archivedItem,
-      text: card.text
-    });
+    // Show discrete undo toast on dashboard if session modal is not currently active
+    if (!isSessionActive) {
+      const archivedItem = archivedCards[0] || card;
+      showDashboardUndoToast({
+        subjectName,
+        card: archivedItem,
+        archivedCards,
+        text: card.text
+      });
+    }
+  };
+
+  // Undo archive: remove cards from Archive category and restore to active category & subject
+  const handleUndoArchive = (subjectName: string, cardsToRestore: PrayerCard[]) => {
+    if (!prayerData) return;
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    const { updatedCategories } = undoArchiveCards(prayerData.Categories, subjectName, cardsToRestore);
+    persistState({ ...prayerData, Categories: updatedCategories });
+    setArchiveToast(null);
   };
 
   // Perform Archive Only (if initiated from modal)
@@ -679,34 +725,32 @@ export function App() {
         )}
       </main>
 
-      {/* Toast notification after archiving */}
-      {archiveToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-neutral-900 border border-emerald-500/50 shadow-2xl rounded-2xl p-4 flex items-center gap-3 text-sm text-neutral-200 animate-slideUp">
-          <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
-            <Archive className="w-4 h-4" />
+      {/* Discrete Undo Toast on Dashboard */}
+      {archiveToast && !isSessionActive && (
+        <div
+          key={archiveToastKey}
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-neutral-900/95 border border-neutral-700/80 shadow-2xl backdrop-blur-md text-xs animate-undo-fade select-none group/undo"
+          onMouseEnter={handleToastMouseEnter}
+          onMouseLeave={handleToastMouseLeave}
+        >
+          <div className="flex items-center gap-1.5 text-neutral-400 truncate max-w-[200px] sm:max-w-[280px]">
+            <Archive className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+            <span className="truncate">
+              Archived <span className="text-neutral-200 font-medium font-serif">"{archiveToast.text}"</span>
+            </span>
           </div>
-          <div className="max-w-xs">
-            <p className="font-semibold text-neutral-100 text-xs">Moved to Archive tab</p>
-            <p className="text-[11px] text-neutral-400 truncate">"{archiveToast.text}"</p>
-          </div>
-          <div className="flex items-center gap-1.5 ml-2">
-            <button
-              onClick={() => {
-                setPendingArchiveCard({ subjectName: archiveToast.subjectName, card: archiveToast.card });
-                setArchiveToast(null);
-              }}
-              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium flex items-center gap-1 transition-all"
-            >
-              <HeartHandshake className="w-3.5 h-3.5" />
-              <span>Celebrate</span>
-            </button>
-            <button
-              onClick={() => setArchiveToast(null)}
-              className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+
+          <div className="h-3 w-[1px] bg-neutral-700/80 shrink-0" />
+
+          <button
+            type="button"
+            onClick={() => handleUndoArchive(archiveToast.subjectName, archiveToast.archivedCards || [archiveToast.card])}
+            title="Undo archive (restore prayer card)"
+            className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-semibold transition-colors shrink-0 cursor-pointer active:scale-95"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Undo</span>
+          </button>
         </div>
       )}
 
@@ -722,6 +766,7 @@ export function App() {
         onEditCardText={handleEditCardText}
         onAddCardUpdate={handleAddCardUpdate}
         onArchiveCard={handleArchiveRequest}
+        onUndoArchive={handleUndoArchive}
         onAddNewCard={handleAddNewCard}
       />
 

@@ -12,7 +12,8 @@ import {
   ArrowDown,
   Plus,
   Archive,
-  MoreHorizontal
+  MoreHorizontal,
+  RotateCcw
 } from 'lucide-react';
 import { ACTSStage, ACTS_STAGES, PrayerCard } from '../types/prayer';
 import { ActiveSessionItem } from '../services/scheduler';
@@ -30,6 +31,7 @@ interface GuidedSessionModalProps {
   onEditCardText?: (categoryName: string, subjectName: string, card: PrayerCard, newText: string) => void;
   onAddCardUpdate?: (subjectName: string, parentCard: PrayerCard, newText: string) => PrayerCard | null;
   onArchiveCard?: (subjectName: string, card: PrayerCard, isEntireThread?: boolean) => void;
+  onUndoArchive?: (subjectName: string, cardsToRestore: PrayerCard[]) => void;
   onAddNewCard?: (subjectName: string, text: string) => PrayerCard | null;
 }
 
@@ -188,6 +190,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   onEditCardText,
   onAddCardUpdate,
   onArchiveCard,
+  onUndoArchive,
   onAddNewCard
 }) => {
   const [currentStageIndex, setCurrentStageIndex] = useState<number>(0);
@@ -199,6 +202,99 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   const [newPrayerText, setNewPrayerText] = useState<string>('');
   const prevIsOpenRef = useRef<boolean>(false);
   const timerRef = useRef<TimerBarHandle>(null);
+
+  interface UndoToastState {
+    card: PrayerCard;
+    subjectName: string;
+    categoryName: ACTSStage;
+    removedCards: PrayerCard[];
+    previousActiveCards: PrayerCard[];
+    previousSubjectCards: PrayerCard[];
+    text: string;
+    isPerson: boolean;
+  }
+  const [undoToast, setUndoToast] = useState<UndoToastState | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const undoStartTimeRef = useRef<number>(0);
+  const undoRemainingTimeRef = useRef<number>(5000);
+  const [undoAnimationKey, setUndoAnimationKey] = useState<number>(0);
+
+  const showUndoToast = (toastData: UndoToastState) => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    setUndoToast(toastData);
+    setUndoAnimationKey(prev => prev + 1);
+    undoRemainingTimeRef.current = 5000;
+    undoStartTimeRef.current = Date.now();
+
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, 5000);
+  };
+
+  const handleUndoMouseEnter = () => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const elapsed = Date.now() - undoStartTimeRef.current;
+    undoRemainingTimeRef.current = Math.max(1500, undoRemainingTimeRef.current - elapsed);
+  };
+
+  const handleUndoMouseLeave = () => {
+    undoStartTimeRef.current = Date.now();
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+      undoTimerRef.current = null;
+    }, undoRemainingTimeRef.current);
+  };
+
+  const handleUndo = () => {
+    if (!undoToast || !activeItem) return;
+
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+
+    // 1. Restore local activePlan in GuidedSessionModal immediately
+    const updatedStageTopics = [...stageTopics];
+    const restoredItem: ActiveSessionItem = {
+      ...activeItem,
+      cards: undoToast.previousActiveCards,
+      subject: {
+        ...activeItem.subject,
+        cards: undoToast.previousSubjectCards
+      }
+    };
+    updatedStageTopics[currentTopicIndex] = restoredItem;
+
+    setActivePlan({
+      ...activePlan,
+      [currentStage]: updatedStageTopics
+    });
+
+    // 2. Call parent callback onUndoArchive to restore cards in App.tsx / prayerData
+    if (onUndoArchive) {
+      onUndoArchive(undoToast.subjectName, undoToast.removedCards);
+    }
+
+    // 3. Clear toast
+    setUndoToast(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
 
   interface ActionMenuState {
     x: number;
@@ -363,6 +459,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   })();
 
   const handleNext = () => {
+    setUndoToast(null);
     if (activeItem) {
       onTopicPrayed(activeItem.categoryName, activeItem.subject.name, activeItem.cards);
     }
@@ -397,6 +494,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   };
 
   const handlePrevious = () => {
+    setUndoToast(null);
     setIsAddingNewPrayer(false);
     setNewPrayerText('');
     setAddingSubPrayerId(null);
@@ -767,22 +865,27 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   // Handle archiving prayer card or sub-prayer
   const handleArchive = (card: PrayerCard, isRootCard: boolean = false) => {
     if (!activeItem || !onArchiveCard) return;
-    onArchiveCard(activeItem.subject.name, card, isRootCard);
 
     const key = card.stackGroup || card.threadId;
 
     let updatedActiveCards: PrayerCard[];
     let updatedSubjectCards: PrayerCard[];
+    let removedCards: PrayerCard[];
 
     if (isRootCard && key) {
       // Root card / person name archived -> remove all cards in this thread from the active session
+      removedCards = activeItem.cards.filter(c => (c.stackGroup || c.threadId) === key || c.createdDate === card.createdDate);
       updatedActiveCards = activeItem.cards.filter(c => (c.stackGroup || c.threadId) !== key && c.createdDate !== card.createdDate);
       updatedSubjectCards = activeItem.subject.cards.filter(c => (c.stackGroup || c.threadId) !== key && c.createdDate !== card.createdDate);
     } else {
       // Single sub-prayer or standalone card archived -> ONLY remove this specific card!
+      removedCards = activeItem.cards.filter(c => c.createdDate === card.createdDate);
       updatedActiveCards = activeItem.cards.filter(c => c.createdDate !== card.createdDate);
       updatedSubjectCards = activeItem.subject.cards.filter(c => c.createdDate !== card.createdDate);
     }
+
+    const previousActiveCards = activeItem.cards;
+    const previousSubjectCards = activeItem.subject.cards;
 
     const updatedItem: ActiveSessionItem = {
       ...activeItem,
@@ -799,6 +902,24 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
     setActivePlan({
       ...activePlan,
       [currentStage]: updatedStageTopics
+    });
+
+    onArchiveCard(activeItem.subject.name, card, isRootCard);
+
+    // Show discrete undo button for 5 seconds
+    const labelText = isRootCard
+      ? (groupSessionCards(activeItem.cards, activeItem.subject?.cards || []).find(g => g.rootCard?.createdDate === card.createdDate)?.rootTitle || card.text)
+      : card.text;
+
+    showUndoToast({
+      card,
+      subjectName: activeItem.subject.name,
+      categoryName: currentStage,
+      removedCards: removedCards.length > 0 ? removedCards : [card],
+      previousActiveCards,
+      previousSubjectCards,
+      text: labelText,
+      isPerson: isRootCard
     });
   };
 
@@ -1010,53 +1131,31 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                           className="group relative p-3 sm:p-4 rounded-xl bg-neutral-950/70 border border-neutral-800/80 shadow-sm transition-all hover:border-neutral-700/80"
                         >
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-0">
-                            {/* LEFT NODE: Person Name & Actions */}
+                            {/* LEFT NODE: Person Name & Subtle Options */}
                             <div 
                               className="shrink-0 relative flex items-center py-1 max-w-[200px] sm:max-w-[240px] group/name"
                             >
-                              <div className="relative shrink-0 max-w-full">
-                                <div className="flex items-center gap-1.5">
-                                  <InlineEditableText
-                                    value={group.rootTitle}
-                                    onSave={(newVal) => {
-                                      if (group.rootCard) {
-                                        handleCardTextEdited(group.rootCard, newVal);
-                                      }
-                                    }}
-                                    className="text-sm sm:text-base font-serif text-neutral-100 font-semibold leading-snug tracking-tight"
-                                  />
-                                </div>
+                              <div className="relative shrink-0 max-w-full flex items-center gap-1.5">
+                                <InlineEditableText
+                                  value={group.rootTitle}
+                                  onSave={(newVal) => {
+                                    if (group.rootCard) {
+                                      handleCardTextEdited(group.rootCard, newVal);
+                                    }
+                                  }}
+                                  className="text-sm sm:text-base font-serif text-neutral-100 font-semibold leading-snug tracking-tight"
+                                />
 
-                                {/* Actions below name: [+] button (Supplication only) & subtle 3-dot trigger (Option C) */}
-                                <div className="h-0 relative">
-                                  <div className="absolute top-1.5 left-0 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-20 whitespace-nowrap">
-                                    {currentStage === 'Supplication' && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setAddingSubPrayerId(isAddingSubHere ? null : groupIdentifier);
-                                          setNewSubPrayerText('');
-                                        }}
-                                        title="Add sub-prayer"
-                                        aria-label="Add sub-prayer"
-                                        className="p-1 rounded-lg bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700/60 text-amber-400 hover:text-amber-300 flex items-center justify-center shadow-md active:scale-95 transition-all"
-                                      >
-                                        <Plus className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      onClick={(e) => openActionMenu(e, group.rootCard || group.cards[0], true, groupIdentifier)}
-                                      title="Options"
-                                      aria-label="Options"
-                                      className="p-1 rounded-lg bg-neutral-800/70 hover:bg-neutral-700 border border-neutral-700/50 text-neutral-400 hover:text-white flex items-center justify-center shadow-md active:scale-95 transition-all cursor-pointer"
-                                    >
-                                      <MoreHorizontal className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
+                                {/* Subtle 3-dot trigger (Option C) */}
+                                <button
+                                  type="button"
+                                  onClick={(e) => openActionMenu(e, group.rootCard || group.cards[0], true, groupIdentifier)}
+                                  title="Options"
+                                  aria-label="Options"
+                                  className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
+                                >
+                                  <MoreHorizontal className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                             </div>
 
@@ -1203,34 +1302,16 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                               />
                             </div>
 
-                            {/* Actions: [+] button (Supplication only) & subtle 3-dot trigger (Option C) */}
-                            <div className="shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-                              {currentStage === 'Supplication' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setAddingSubPrayerId(isAddingStandaloneSub ? null : standaloneId);
-                                    setNewSubPrayerText('');
-                                  }}
-                                  title="Add sub-prayer"
-                                  aria-label="Add sub-prayer"
-                                  className="p-1 rounded-lg bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700/60 text-amber-400 hover:text-amber-300 flex items-center justify-center shadow-md active:scale-95 transition-all"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={(e) => openActionMenu(e, card, true, standaloneId)}
-                                title="Options"
-                                aria-label="Options"
-                                className="p-1 rounded-lg bg-neutral-800/70 hover:bg-neutral-700 border border-neutral-700/50 text-neutral-400 hover:text-white flex items-center justify-center shadow-md active:scale-95 transition-all cursor-pointer"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            {/* Subtle 3-dot trigger (Option C) */}
+                            <button
+                              type="button"
+                              onClick={(e) => openActionMenu(e, card, true, standaloneId)}
+                              title="Options"
+                              aria-label="Options"
+                              className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
                           </div>
 
                           {/* Inline Sub-Prayer Input Box for standalone card */}
@@ -1425,6 +1506,35 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                 ? 'Archive Person & All Requests'
                 : 'Archive This Request'}
             </span>
+          </button>
+        </div>
+      )}
+
+      {/* Discrete Undo Floating Button (Option C: 5s Slow Fade, Fully Visible on Hover) */}
+      {undoToast && (
+        <div
+          key={undoAnimationKey}
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-neutral-900/95 border border-neutral-700/90 shadow-2xl backdrop-blur-md text-xs animate-undo-fade select-none group/undo"
+          onMouseEnter={handleUndoMouseEnter}
+          onMouseLeave={handleUndoMouseLeave}
+        >
+          <div className="flex items-center gap-1.5 text-neutral-400 truncate max-w-[200px] sm:max-w-[280px]">
+            <Archive className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
+            <span className="truncate">
+              Archived <span className="text-neutral-200 font-medium font-serif">"{undoToast.text}"</span>
+            </span>
+          </div>
+
+          <div className="h-3 w-[1px] bg-neutral-700/80 shrink-0" />
+
+          <button
+            type="button"
+            onClick={handleUndo}
+            title="Undo archive (restore prayer card)"
+            className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-semibold transition-colors shrink-0 cursor-pointer active:scale-95"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Undo</span>
           </button>
         </div>
       )}

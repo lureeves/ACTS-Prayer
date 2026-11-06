@@ -23,7 +23,7 @@ import { formatSubjectSchedule, getSubjectPriority } from '../services/scheduler
 
 interface SupplicationTreeProps {
   subjects: PrayerSubject[];
-  onArchiveCard: (subjectName: string, card: PrayerCard) => void;
+  onArchiveCard: (subjectName: string, card: PrayerCard, isEntireThread?: boolean) => void;
   onUnarchiveCard?: (subjectName: string, card: PrayerCard) => void;
   onAddCardUpdate: (subjectName: string, parentCard: PrayerCard, newText: string) => void;
   onAddNewCard: (subjectName: string, text: string) => void;
@@ -253,7 +253,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                           <div className="flex items-center gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
                             {!hasUpdates && !rootCard.archived && (
                               <button
-                                onClick={() => onArchiveCard(subject.name, rootCard)}
+                                onClick={() => onArchiveCard(subject.name, rootCard, false)}
                                 title="Archive & Celebrate in Thanksgiving"
                                 className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-300 flex items-center gap-1 transition-all"
                               >
@@ -265,7 +265,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                             {hasUpdates && (
                               <>
                                 <button
-                                  onClick={() => onArchiveCard(subject.name, rootCard)}
+                                  onClick={() => onArchiveCard(subject.name, rootCard, true)}
                                   title="Archive entire topic"
                                   className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-400 hover:text-neutral-200 flex items-center gap-1 transition-all"
                                 >
@@ -333,7 +333,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              onArchiveCard(subject.name, updateCard);
+                                              onArchiveCard(subject.name, updateCard, false);
                                             }}
                                             title="Archive this update (record in Thanksgiving)"
                                             className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-300 flex items-center gap-1 transition-all"

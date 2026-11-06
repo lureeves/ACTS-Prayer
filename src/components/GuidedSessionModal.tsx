@@ -29,7 +29,7 @@ interface GuidedSessionModalProps {
   onTopicPrayed: (categoryName: string, subjectName: string, cards: PrayerCard[]) => void;
   onEditCardText?: (categoryName: string, subjectName: string, card: PrayerCard, newText: string) => void;
   onAddCardUpdate?: (subjectName: string, parentCard: PrayerCard, newText: string) => PrayerCard | null;
-  onArchiveCard?: (subjectName: string, card: PrayerCard) => void;
+  onArchiveCard?: (subjectName: string, card: PrayerCard, isEntireThread?: boolean) => void;
   onAddNewCard?: (subjectName: string, text: string) => PrayerCard | null;
 }
 
@@ -97,7 +97,7 @@ interface InlineEditableTextProps {
 const InlineEditableText: React.FC<InlineEditableTextProps> = ({
   value,
   onSave,
-  className = '',
+  className = 'text-sm sm:text-base font-serif text-neutral-200 leading-relaxed font-normal',
   inputClassName = '',
   placeholder = 'Type text...',
   isMarkdown = false
@@ -153,7 +153,7 @@ const InlineEditableText: React.FC<InlineEditableTextProps> = ({
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
         rows={1}
-        className={`w-full bg-transparent border-b border-amber-500/70 focus:border-amber-400 focus:outline-none resize-none p-0 m-0 ${className} ${inputClassName}`}
+        className={`w-full bg-transparent border-b border-amber-500/70 focus:border-amber-400 focus:outline-none resize-none p-0 m-0 font-serif leading-relaxed ${className} ${inputClassName}`}
       />
     );
   }
@@ -765,28 +765,23 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
   };
 
   // Handle archiving prayer card or sub-prayer
-  const handleArchive = (card: PrayerCard) => {
+  const handleArchive = (card: PrayerCard, isRootCard: boolean = false) => {
     if (!activeItem || !onArchiveCard) return;
-    onArchiveCard(activeItem.subject.name, card);
+    onArchiveCard(activeItem.subject.name, card, isRootCard);
 
     const key = card.stackGroup || card.threadId;
-    const isRoot = Boolean(
-      groupSessionCards(activeItem.cards, activeItem.subject?.cards || []).find(
-        g => g.rootCard?.createdDate === card.createdDate && g.rootTitle
-      )
-    );
 
     let updatedActiveCards: PrayerCard[];
     let updatedSubjectCards: PrayerCard[];
 
-    if (isRoot && key) {
-      // Root card archived -> remove all cards in this thread from the active session
+    if (isRootCard && key) {
+      // Root card / person name archived -> remove all cards in this thread from the active session
       updatedActiveCards = activeItem.cards.filter(c => (c.stackGroup || c.threadId) !== key && c.createdDate !== card.createdDate);
       updatedSubjectCards = activeItem.subject.cards.filter(c => (c.stackGroup || c.threadId) !== key && c.createdDate !== card.createdDate);
     } else {
-      // Single sub-prayer or standalone card archived
-      updatedActiveCards = activeItem.cards.filter(c => !(c.createdDate === card.createdDate || (c.text.trim() === card.text.trim() && (c.stackGroup === card.stackGroup || c.threadId === card.threadId))));
-      updatedSubjectCards = activeItem.subject.cards.filter(c => !(c.createdDate === card.createdDate || (c.text.trim() === card.text.trim() && (c.stackGroup === card.stackGroup || c.threadId === card.threadId))));
+      // Single sub-prayer or standalone card archived -> ONLY remove this specific card!
+      updatedActiveCards = activeItem.cards.filter(c => c.createdDate !== card.createdDate);
+      updatedSubjectCards = activeItem.subject.cards.filter(c => c.createdDate !== card.createdDate);
     }
 
     const updatedItem: ActiveSessionItem = {
@@ -1104,11 +1099,12 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                       onContextMenu={(e) => openContextMenu(e, card, false, groupIdentifier)}
                                       className="w-full px-3 py-2 sm:py-2.5 rounded-lg bg-neutral-900/60 border border-neutral-800/70 flex items-start justify-between gap-3 transition-colors hover:border-neutral-700/80"
                                     >
-                                      <div className="flex-1 min-w-0 text-sm sm:text-base font-serif text-neutral-200 leading-relaxed font-normal">
+                                      <div className="flex-1 min-w-0">
                                         <InlineEditableText
                                           value={card.text}
                                           onSave={(newVal) => handleCardTextEdited(card, newVal)}
                                           isMarkdown={card.isMarkdown}
+                                          className="text-sm sm:text-base font-serif text-neutral-200 leading-relaxed font-normal"
                                         />
                                       </div>
 
@@ -1153,7 +1149,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                       }}
                                       placeholder={`Add sub-prayer for ${group.rootTitle}...`}
                                       autoFocus
-                                      className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-700 rounded-lg text-xs font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500"
+                                      className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm sm:text-base font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 leading-relaxed font-normal"
                                     />
                                     <div className="flex items-center justify-end gap-2">
                                       <button
@@ -1203,7 +1199,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                 value={card.text}
                                 onSave={(newVal) => handleCardTextEdited(card, newVal)}
                                 isMarkdown={card.isMarkdown}
-                                className="text-sm sm:text-base font-serif text-neutral-100 leading-snug"
+                                className="text-sm sm:text-base font-serif text-neutral-200 leading-relaxed font-normal"
                               />
                             </div>
 
@@ -1254,7 +1250,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                 }}
                                 placeholder="Add first sub-prayer update..."
                                 autoFocus
-                                className="w-full px-3 py-1.5 bg-neutral-950 border border-neutral-700 rounded-lg text-xs font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500"
+                                className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm sm:text-base font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 leading-relaxed font-normal"
                               />
                               <div className="flex items-center justify-end gap-2">
                                 <button
@@ -1305,7 +1301,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                           }}
                           placeholder={`Type prayer or person's name for ${activeItem.subject.name}...`}
                           autoFocus
-                          className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-sm font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500"
+                          className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-sm sm:text-base font-serif text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 leading-relaxed font-normal"
                         />
                         <div className="flex items-center justify-end gap-2">
                           <button
@@ -1397,7 +1393,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
             e.stopPropagation();
           }}
         >
-          {currentStage === 'Supplication' && (actionMenu.isRootCard || actionMenu.groupIdentifier) && (
+          {currentStage === 'Supplication' && actionMenu.isRootCard && (
             <button
               type="button"
               onClick={() => {
@@ -1416,7 +1412,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
           <button
             type="button"
             onClick={() => {
-              handleArchive(actionMenu.card);
+              handleArchive(actionMenu.card, actionMenu.isRootCard);
               setActionMenu(null);
             }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 text-neutral-300 hover:text-amber-400 hover:bg-neutral-800/90 rounded-lg text-left transition-colors group/item cursor-pointer"

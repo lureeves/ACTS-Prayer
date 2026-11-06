@@ -126,19 +126,19 @@ export function sanitizeThreadUpdates(categories: PrayerCategory[]): PrayerCateg
 }
 
 /**
- * Moves a card (or an entire thread if the root card is selected) to the Archive category.
+ * Moves a card (or an entire thread if isEntireThread is true) to the Archive category.
  */
 export function moveCardsToArchive(
   categories: PrayerCategory[],
   subjectName: string,
-  card: PrayerCard
+  card: PrayerCard,
+  isEntireThread?: boolean
 ): { updatedCategories: PrayerCategory[]; archivedCards: PrayerCard[] } {
   const nowIso = new Date().toISOString();
   const key = card.stackGroup || card.threadId;
   const normTargetSubject = normalizeName(subjectName);
 
-  // Find if this card is the root card of a multi-card thread
-  let isRootOfThread = false;
+  // Find if this card belongs to a multi-card thread
   let rootCardTitle: string | undefined = undefined;
   let threadCardsList: PrayerCard[] = [];
 
@@ -157,13 +157,16 @@ export function moveCardsToArchive(
         });
         threadCardsList = threadCards;
         rootCardTitle = threadCards[0].text;
-        if (threadCards[0].createdDate === card.createdDate && threadCards[0].text.trim() === card.text.trim()) {
-          isRootOfThread = true;
-        }
       }
       break;
     }
   }
+
+  // If isEntireThread is explicitly provided, respect it.
+  // Otherwise, default to true only if the card is explicitly a parent container card (archived: true).
+  const shouldArchiveEntireThread = isEntireThread !== undefined
+    ? isEntireThread
+    : Boolean(card.archived);
 
   const cardsToArchive: PrayerCard[] = [];
 
@@ -174,9 +177,10 @@ export function moveCardsToArchive(
     const updatedSubjects = cat.subjects.map(sub => {
       if (normalizeName(sub.name) === normTargetSubject) {
         const remainingCards: PrayerCard[] = [];
+
         sub.cards.forEach(c => {
           const isTargetCard = c.createdDate === card.createdDate && c.text.trim() === card.text.trim();
-          const isThreadCard = isRootOfThread && key && (c.stackGroup === key || c.threadId === key);
+          const isThreadCard = shouldArchiveEntireThread && Boolean(key) && (c.stackGroup === key || c.threadId === key);
 
           if (isTargetCard || isThreadCard) {
             const isRootCardItself = threadCardsList.length > 0 && 
@@ -195,6 +199,18 @@ export function moveCardsToArchive(
               originalSubject: sub.name,
               originalTopic
             });
+
+            // If this single card was acting as the root title of a thread, but the user is NOT archiving the entire thread,
+            // keep an archived root container card so remaining sub-prayers in the thread retain their parent person's name!
+            if (!shouldArchiveEntireThread && isRootCardItself && threadCardsList.length > 1) {
+              const otherCardsInThread = threadCardsList.filter(tc => tc.createdDate !== c.createdDate);
+              if (otherCardsInThread.length > 0) {
+                remainingCards.push({
+                  ...c,
+                  archived: true
+                });
+              }
+            }
           } else {
             remainingCards.push(c);
           }
@@ -402,6 +418,103 @@ export function unarchiveCard(
   targetSub.cards.unshift(restoredCard);
 
   return { updatedCategories, restoredCard };
+}
+
+/**
+ * Undoes an archive operation by removing the archived cards from the Archive category
+ * and restoring them back into their original category and subject.
+ */
+export function undoArchiveCards(
+  categories: PrayerCategory[],
+  subjectName: string,
+  archivedCards: PrayerCard[]
+): { updatedCategories: PrayerCategory[] } {
+  if (!archivedCards || archivedCards.length === 0) {
+    return { updatedCategories: categories };
+  }
+
+  const normArchiveSubject = normalizeName(subjectName);
+  const archivedDatesAndTexts = new Set(
+    archivedCards.map(c => `${c.createdDate}::${c.text.trim()}`)
+  );
+
+  // 1. Remove these cards from the Archive category
+  let updatedCategories = categories.map(cat => {
+    if (cat.name.toLowerCase() === 'archive') {
+      return {
+        ...cat,
+        subjects: cat.subjects
+          .map(sub => {
+            if (normalizeName(sub.name) === normArchiveSubject) {
+              return {
+                ...sub,
+                cards: sub.cards.filter(
+                  c => !archivedDatesAndTexts.has(`${c.createdDate}::${c.text.trim()}`)
+                )
+              };
+            }
+            return sub;
+          })
+          .filter(sub => sub.cards.length > 0) // Clean up empty archive subjects
+      };
+    }
+    return cat;
+  });
+
+  // Check if thread had multiple cards
+  const isMultiCardThread = archivedCards.length > 1;
+
+  // 2. Restore cards into their target category and subject
+  archivedCards.forEach(card => {
+    const targetCategoryName = card.originalCategory || 'Supplication';
+    const targetSubjectName = card.originalSubject || subjectName;
+    const normTargetCategory = normalizeName(targetCategoryName);
+    const normTargetSubject = normalizeName(targetSubjectName);
+
+    // In a multi-card thread, the root container (where originalTopic is undefined) should stay archived: true
+    const isRootContainer = isMultiCardThread && !card.originalTopic;
+
+    const restoredCard: PrayerCard = {
+      ...card,
+      archived: isRootContainer ? true : false,
+      userArchived: false,
+      archivedDate: undefined,
+      originalCategory: undefined,
+      originalSubject: undefined,
+      originalTopic: undefined
+    };
+
+    let targetCat = updatedCategories.find(c => normalizeName(c.name) === normTargetCategory);
+    if (!targetCat) {
+      targetCat = {
+        name: targetCategoryName,
+        ordering: updatedCategories.length,
+        createdDate: new Date().toISOString(),
+        visible: true,
+        subjects: []
+      };
+      updatedCategories.push(targetCat);
+    }
+
+    let targetSub = targetCat.subjects.find(s => normalizeName(s.name) === normTargetSubject);
+    if (!targetSub) {
+      targetSub = {
+        name: targetSubjectName,
+        ordering: targetCat.subjects.length,
+        createdDate: new Date().toISOString(),
+        cards: []
+      };
+      targetCat.subjects.push(targetSub);
+    }
+
+    // Add back into subject if not already present
+    if (!targetSub.cards.some(c => c.createdDate === card.createdDate && c.text.trim() === card.text.trim())) {
+      targetSub.cards.push(restoredCard);
+      targetSub.cards.sort((a, b) => (a.ordering || 0) - (b.ordering || 0) || new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime());
+    }
+  });
+
+  return { updatedCategories };
 }
 
 /**

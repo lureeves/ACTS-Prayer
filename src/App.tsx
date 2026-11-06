@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Play, 
   Settings as SettingsIcon, 
@@ -11,7 +11,8 @@ import {
   Archive,
   HeartHandshake,
   X,
-  Cloud
+  Cloud,
+  RotateCcw
 } from 'lucide-react';
 import { PrayerData, AppSettings, PrayerCard, PrayerSubject, PrayerCategory, ScheduleCadenceType, EveryNWeeksSchedule, TopicPriority } from './types/prayer';
 import { loadPrayerData, savePrayerData, loadSettings, saveSettings, isTauriEnvironment } from './services/storage';
@@ -19,6 +20,7 @@ import { generateSessionPlan, syncDailyRotation, getLocalDateString, getSubjectP
 import { 
   sanitizeThreadUpdates, 
   moveCardsToArchive, 
+  undoArchiveCards,
   addNewCard, 
   addCardUpdate, 
   unarchiveCard,
@@ -251,9 +253,9 @@ export function App() {
   };
 
   // Directly archive card to Archive tab immediately upon clicking Archive
-  const handleArchiveRequest = (subjectName: string, card: PrayerCard) => {
+  const handleArchiveRequest = (subjectName: string, card: PrayerCard, isEntireThread: boolean = false) => {
     if (!prayerData) return;
-    const { updatedCategories, archivedCards } = moveCardsToArchive(prayerData.Categories, subjectName, card);
+    const { updatedCategories, archivedCards } = moveCardsToArchive(prayerData.Categories, subjectName, card, isEntireThread);
     persistState({ ...prayerData, Categories: updatedCategories });
 
     // Show toast notification with option to also celebrate in Thanksgiving

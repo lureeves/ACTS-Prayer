@@ -74,6 +74,7 @@ export interface DailyRotationState {
     Thanksgiving: number;
     Supplication: number;
   };
+  freshSetCount?: number; // Incremented when user manually issues a fresh set on the same day
 }
 
 export interface PrayerMetadata {

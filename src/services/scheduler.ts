@@ -62,10 +62,28 @@ export function getSubjectPrayerUnits(cards: PrayerCard[]): PrayerUnit[] {
 }
 
 /**
+ * Deterministic pseudo-random number generator seeded from a string.
+ * Uniform distribution in [0, 1), ensures daily prayer stability across re-renders.
+ */
+function seededRandom(seedStr: string): () => number {
+  let h = 1779033703 ^ seedStr.length;
+  for (let i = 0; i < seedStr.length; i++) {
+    h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return function() {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+/**
  * Selects active cards for a subject during prayer session, respecting sessionCardLimit
  * and cardSelectionMode ('sequential' batch rotation vs 'random').
+ * When seed is provided for 'random' mode, selection is deterministic for that day.
  */
-export function selectSubjectSessionCards(subject: PrayerSubject): PrayerCard[] {
+export function selectSubjectSessionCards(subject: PrayerSubject, seed?: string | number): PrayerCard[] {
   const activeUnits = getSubjectPrayerUnits(subject.cards);
   if (activeUnits.length === 0) return [];
 
@@ -75,7 +93,12 @@ export function selectSubjectSessionCards(subject: PrayerSubject): PrayerCard[] 
   }
 
   if (subject.cardSelectionMode === 'random') {
-    const shuffled = [...activeUnits].sort(() => 0.5 - Math.random());
+    const rng = seed !== undefined ? seededRandom(String(seed)) : Math.random;
+    const shuffled = [...activeUnits];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     return shuffled.slice(0, limit).flatMap(u => u.activeCards);
   }
 
@@ -86,6 +109,33 @@ export function selectSubjectSessionCards(subject: PrayerSubject): PrayerCard[] 
     chosenUnits.push(activeUnits[(offset + i) % activeUnits.length]);
   }
   return chosenUnits.flatMap(u => u.activeCards);
+}
+
+/**
+ * Advances batch rotation offsets on subjects that have batch limits configured.
+ * Used at midnight (daily transition) or when user requests a fresh set on the same day.
+ */
+export function advanceBatchRotationOffsets(
+  categories: PrayerCategory[],
+  multiplier: number = 1
+): PrayerCategory[] {
+  return categories.map(cat => ({
+    ...cat,
+    subjects: cat.subjects.map(sub => {
+      if (sub.sessionCardLimit && sub.sessionCardLimit > 0 && sub.cardSelectionMode !== 'random') {
+        const activeUnits = getSubjectPrayerUnits(sub.cards);
+        if (activeUnits.length > 0) {
+          const currentOffset = sub.cardRotationOffset || 0;
+          const nextOffset = (currentOffset + (sub.sessionCardLimit * multiplier)) % activeUnits.length;
+          return {
+            ...sub,
+            cardRotationOffset: nextOffset
+          };
+        }
+      }
+      return sub;
+    })
+  }));
 }
 
 /**
@@ -142,7 +192,8 @@ export function syncDailyRotation(
           Confession: 0,
           Thanksgiving: 0,
           Supplication: 0
-        }
+        },
+        freshSetCount: 0
       },
       changed: true
     };
@@ -162,7 +213,8 @@ export function syncDailyRotation(
     return {
       rotation: {
         lastRotationDate: todayStr,
-        offsets: newOffsets
+        offsets: newOffsets,
+        freshSetCount: 0
       },
       changed: true
     };
@@ -186,23 +238,20 @@ export function isSubjectActiveToday(subject: PrayerSubject, targetDate: Date = 
     return false; // Not in scheduled mode; participates in standard queue rotation
   }
 
-  // Support both local calendar day and UTC day to gracefully support evening / multi-timezone use
+  // Use local calendar day of week and day of month
   const localDayOfWeek = targetDate.getDay(); // 0 is Sunday, 6 is Saturday
-  const utcDayOfWeek = targetDate.getUTCDay();
-
   const localDayOfMonth = targetDate.getDate(); // 1 - 31
-  const utcDayOfMonth = targetDate.getUTCDate();
 
   // Option C: Certain days of the month (e.g. 1st, 15th)
   if (subject.scheduleType === 'daysOfMonth' || (subject.daysOfMonth && subject.daysOfMonth.length > 0)) {
     const days = subject.daysOfMonth || [];
-    return days.includes(localDayOfMonth) || days.includes(utcDayOfMonth);
+    return days.includes(localDayOfMonth);
   }
 
   // Option B: Every N weeks on a day of the week
   if (subject.scheduleType === 'everyNWeeks' && subject.everyNWeeks) {
     const targetDay = subject.everyNWeeks.dayOfWeek;
-    if (localDayOfWeek !== targetDay && utcDayOfWeek !== targetDay) {
+    if (localDayOfWeek !== targetDay) {
       return false;
     }
     const anchor = new Date(subject.everyNWeeks.startDate || subject.createdDate || '2026-01-01');
@@ -212,7 +261,7 @@ export function isSubjectActiveToday(subject: PrayerSubject, targetDate: Date = 
 
   // Option A: Specific days of the week (standard dayOfTheWeekMask)
   if (subject.dayOfTheWeekMask) {
-    const todayMask = (1 << localDayOfWeek) | (1 << utcDayOfWeek);
+    const todayMask = 1 << localDayOfWeek;
     return (subject.dayOfTheWeekMask & todayMask) !== 0;
   }
 
@@ -306,7 +355,8 @@ export function generateSessionPlan(
   categories: PrayerCategory[],
   date: Date = new Date(),
   supplicationTopicsLimit: number = 3,
-  rotationOffsets?: Record<string, number>
+  rotationOffsets?: Record<string, number>,
+  freshSetCount: number = 0
 ): Record<ACTSStage, ActiveSessionItem[]> {
   const stageMap: Record<ACTSStage, ActiveSessionItem[]> = {
     Adoration: [],
@@ -399,7 +449,8 @@ export function generateSessionPlan(
     // Flatten into active session items (each item is an attribute/topic with all its verses/cards)
     const items: ActiveSessionItem[] = [];
     for (const subject of selectedSubjects) {
-      const activeCards = selectSubjectSessionCards(subject);
+      const seed = `${getLocalDateString(date)}_${subject.name}_${freshSetCount || 0}`;
+      const activeCards = selectSubjectSessionCards(subject, seed);
 
       items.push({
         categoryName: stage,

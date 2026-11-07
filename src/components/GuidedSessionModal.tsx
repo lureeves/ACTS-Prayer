@@ -1146,6 +1146,22 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                   className="text-sm sm:text-base font-serif text-neutral-100 font-semibold leading-snug tracking-tight"
                                 />
 
+                                {currentStage === 'Supplication' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setAddingSubPrayerId(isAddingSubHere ? null : groupIdentifier);
+                                      setNewSubPrayerText('');
+                                    }}
+                                    title="Add sub-prayer for this person"
+                                    aria-label="Add sub-prayer"
+                                    className="p-1 rounded-md text-amber-400 hover:text-amber-300 hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+
                                 {/* Subtle 3-dot trigger (Option C) */}
                                 <button
                                   type="button"
@@ -1207,16 +1223,34 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                                         />
                                       </div>
 
-                                      {/* Subtle 3-dot trigger (Option C) */}
-                                      <button
-                                        type="button"
-                                        onClick={(e) => openActionMenu(e, card, false, groupIdentifier)}
-                                        title="Options"
-                                        aria-label="Options"
-                                        className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover/sub:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
-                                      >
-                                        <MoreHorizontal className="w-3.5 h-3.5" />
-                                      </button>
+                                      <div className="shrink-0 flex items-center gap-0.5">
+                                        {currentStage === 'Supplication' && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setAddingSubPrayerId(isAddingSubHere ? null : groupIdentifier);
+                                              setNewSubPrayerText('');
+                                            }}
+                                            title="Add sub-prayer"
+                                            aria-label="Add sub-prayer"
+                                            className="p-1 rounded-md text-amber-400 hover:text-amber-300 hover:bg-neutral-800/80 opacity-0 group-hover/sub:opacity-100 transition-all shrink-0 cursor-pointer"
+                                          >
+                                            <Plus className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
+
+                                        {/* Subtle 3-dot trigger (Option C) */}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => openActionMenu(e, card, false, groupIdentifier)}
+                                          title="Options"
+                                          aria-label="Options"
+                                          className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover/sub:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
+                                        >
+                                          <MoreHorizontal className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
                                     </div>
                                   </div>
                                 );
@@ -1302,16 +1336,34 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
                               />
                             </div>
 
-                            {/* Subtle 3-dot trigger (Option C) */}
-                            <button
-                              type="button"
-                              onClick={(e) => openActionMenu(e, card, true, standaloneId)}
-                              title="Options"
-                              aria-label="Options"
-                              className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
-                            >
-                              <MoreHorizontal className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="shrink-0 flex items-center gap-0.5">
+                              {currentStage === 'Supplication' && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setAddingSubPrayerId(isAddingStandaloneSub ? null : standaloneId);
+                                    setNewSubPrayerText('');
+                                  }}
+                                  title="Add sub-prayer"
+                                  aria-label="Add sub-prayer"
+                                  className="p-1 rounded-md text-amber-400 hover:text-amber-300 hover:bg-neutral-800/80 opacity-0 group-hover:opacity-100 transition-all shrink-0 cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+
+                              {/* Subtle 3-dot trigger (Option C) */}
+                              <button
+                                type="button"
+                                onClick={(e) => openActionMenu(e, card, true, standaloneId)}
+                                title="Options"
+                                aria-label="Options"
+                                className="text-neutral-500 hover:text-neutral-200 opacity-40 group-hover:opacity-80 hover:!opacity-100 p-1 rounded-md hover:bg-neutral-800/80 transition-all shrink-0 cursor-pointer"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           {/* Inline Sub-Prayer Input Box for standalone card */}
@@ -1474,7 +1526,7 @@ export const GuidedSessionModal: React.FC<GuidedSessionModalProps> = ({
             e.stopPropagation();
           }}
         >
-          {currentStage === 'Supplication' && actionMenu.isRootCard && (
+          {currentStage === 'Supplication' && (
             <button
               type="button"
               onClick={() => {

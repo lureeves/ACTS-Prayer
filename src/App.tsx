@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { 
   Play, 
   Settings as SettingsIcon, 
@@ -16,7 +16,14 @@ import {
 } from 'lucide-react';
 import { PrayerData, AppSettings, PrayerCard, PrayerSubject, PrayerCategory, ScheduleCadenceType, EveryNWeeksSchedule, TopicPriority } from './types/prayer';
 import { loadPrayerData, savePrayerData, loadSettings, saveSettings, isTauriEnvironment } from './services/storage';
-import { generateSessionPlan, syncDailyRotation, getLocalDateString, getSubjectPrayerUnits } from './services/scheduler';
+import { 
+  generateSessionPlan, 
+  syncDailyRotation, 
+  getLocalDateString, 
+  getSubjectPrayerUnits,
+  advanceBatchRotationOffsets,
+  getDaysDifference
+} from './services/scheduler';
 import { 
   sanitizeThreadUpdates, 
   moveCardsToArchive, 
@@ -111,12 +118,18 @@ export function App() {
       });
 
 
+      const previousRotationDate = data.Metadata.dailyRotation?.lastRotationDate || getLocalDateString();
+      const daysPassed = getDaysDifference(previousRotationDate, getLocalDateString());
+
       const { rotation: updatedRotation, changed } = syncDailyRotation(
         data.Metadata.dailyRotation,
         new Date(),
         settings.supplicationTopicsLimit || 3
       );
       if (changed) {
+        if (daysPassed > 0) {
+          data.Categories = advanceBatchRotationOffsets(data.Categories, daysPassed);
+        }
         data.Metadata.dailyRotation = updatedRotation;
         await savePrayerData(data, settings.filePath);
       }
@@ -144,14 +157,22 @@ export function App() {
     if (!prayerData) return;
 
     const checkDayTransition = () => {
+      const previousDate = prayerData.Metadata.dailyRotation?.lastRotationDate || getLocalDateString();
+      const daysPassed = getDaysDifference(previousDate, getLocalDateString());
+
       const { rotation: updatedRotation, changed } = syncDailyRotation(
         prayerData.Metadata.dailyRotation,
         new Date(),
         settings.supplicationTopicsLimit || 3
       );
       if (changed) {
+        const updatedCategories = daysPassed > 0
+          ? advanceBatchRotationOffsets(prayerData.Categories, daysPassed)
+          : prayerData.Categories;
+
         const updatedData = {
           ...prayerData,
+          Categories: updatedCategories,
           Metadata: {
             ...prayerData.Metadata,
             dailyRotation: updatedRotation
@@ -202,18 +223,23 @@ export function App() {
   }
 
   // Pre-generate today's session plan based on scheduling engine & daily rotation offsets
-  const sessionPlan = generateSessionPlan(
-    prayerData.Categories,
-    new Date(),
-    settings.supplicationTopicsLimit || 3,
-    prayerData.Metadata.dailyRotation?.offsets
-  );
+  const sessionPlan = useMemo(() => {
+    if (!prayerData) return { Adoration: [], Confession: [], Thanksgiving: [], Supplication: [] };
+    return generateSessionPlan(
+      prayerData.Categories,
+      new Date(),
+      settings.supplicationTopicsLimit || 3,
+      prayerData.Metadata.dailyRotation?.offsets,
+      prayerData.Metadata.dailyRotation?.freshSetCount
+    );
+  }, [prayerData, settings.supplicationTopicsLimit]);
+
   const totalSessionCards = Object.values(sessionPlan).reduce(
     (acc, topics) => acc + topics.reduce((sum, t) => sum + t.cards.length, 0),
     0
   );
 
-  // Mark topic and its cards as prayed in session
+  // Mark topic and its cards as prayed in session (records prayer history without advancing daily queue)
   const handleTopicPrayed = (categoryName: string, subjectName: string, cards: PrayerCard[]) => {
     const nowIso = new Date().toISOString();
     const cardKeys = new Set(cards.map(c => c.createdDate + c.text));
@@ -232,21 +258,12 @@ export function App() {
               }
               return c;
             });
-            let nextCardRotationOffset = sub.cardRotationOffset;
-            if (sub.sessionCardLimit && sub.sessionCardLimit > 0 && sub.cardSelectionMode !== 'random') {
-              const activeUnits = getSubjectPrayerUnits(sub.cards);
-              if (activeUnits.length > 0) {
-                const currentOffset = sub.cardRotationOffset || 0;
-                nextCardRotationOffset = (currentOffset + sub.sessionCardLimit) % activeUnits.length;
-              }
-            }
 
             return {
               ...sub,
               lastPrayed: nowIso,
               schedulingTimestamp: nowIso,
               seenCount: (sub.seenCount || 0) + 1,
-              cardRotationOffset: nextCardRotationOffset,
               cards: updatedCards
             };
           }
@@ -257,7 +274,14 @@ export function App() {
       return cat;
     });
 
-    // Advance session offset if user prays multiple sessions on the same day
+    persistState({ ...prayerData, Categories: updatedCategories });
+  };
+
+  // Start a prayer session with a freshly issued set of prayer requests on demand
+  const handleStartFreshSession = () => {
+    if (!prayerData) return;
+
+    const suppLimit = settings.supplicationTopicsLimit || 3;
     const currentOffsets = prayerData.Metadata.dailyRotation?.offsets || {
       Adoration: 0,
       Confession: 0,
@@ -265,22 +289,27 @@ export function App() {
       Supplication: 0
     };
 
-    // Each topic completed in session advances that category's offset by 1
-    // (e.g. 1 topic for Adoration/Confession/Thanksgiving, or each of the 3 topics in Supplication)
     const newOffsets = {
-      ...currentOffsets,
-      [categoryName]: (currentOffsets[categoryName as keyof typeof currentOffsets] || 0) + 1
+      Adoration: (currentOffsets.Adoration || 0) + 1,
+      Confession: (currentOffsets.Confession || 0) + 1,
+      Thanksgiving: (currentOffsets.Thanksgiving || 0) + 1,
+      Supplication: (currentOffsets.Supplication || 0) + suppLimit
     };
+
+    const updatedCategories = advanceBatchRotationOffsets(prayerData.Categories, 1);
+    const newFreshCount = (prayerData.Metadata.dailyRotation?.freshSetCount || 0) + 1;
 
     const updatedMetadata = {
       ...prayerData.Metadata,
       dailyRotation: {
         lastRotationDate: prayerData.Metadata.dailyRotation?.lastRotationDate || getLocalDateString(),
-        offsets: newOffsets
+        offsets: newOffsets,
+        freshSetCount: newFreshCount
       }
     };
 
     persistState({ ...prayerData, Categories: updatedCategories, Metadata: updatedMetadata });
+    setIsSessionActive(true);
   };
 
   // Directly archive card to Archive tab immediately upon clicking Archive
@@ -579,6 +608,7 @@ export function App() {
             {/* Start ACTS Guided Session */}
             <button
               onClick={() => setIsSessionActive(true)}
+              title="Start praying today's prayer requests"
               className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/20 active:scale-95 whitespace-nowrap"
             >
               <Play className="w-3 h-3 fill-current" />
@@ -586,6 +616,17 @@ export function App() {
               <span className="font-mono text-[10px] px-1.5 py-0.2 bg-neutral-950/20 rounded-full">
                 {totalSessionCards}
               </span>
+            </button>
+
+            {/* Start Fresh Session (New Set for Today) */}
+            <button
+              onClick={handleStartFreshSession}
+              title="Issue a fresh set of prayer requests for today and start praying"
+              className="px-2.5 sm:px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/80 hover:border-amber-500/50 text-neutral-200 hover:text-amber-400 font-medium rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Fresh Session</span>
+              <span className="sm:hidden">Fresh</span>
             </button>
 
             {/* iCloud Sync & Storage */}

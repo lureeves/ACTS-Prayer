@@ -3,29 +3,30 @@ import {
   ChevronRight, 
   ChevronDown, 
   Layers, 
-  History, 
   Archive, 
-  PlusCircle, 
+  Plus, 
   Calendar, 
-  Eye, 
-  CheckCircle,
+  Settings2, 
+  RotateCcw, 
+  ArrowUp, 
+  ArrowDown, 
   Sparkles,
-  ArrowRight,
-  Settings2,
-  RotateCcw,
-  ArrowUp,
-  ArrowDown
+  Check,
+  X
 } from 'lucide-react';
 import { PrayerSubject, PrayerCard, ScheduleCadenceType, EveryNWeeksSchedule, TopicPriority } from '../types/prayer';
-import { MarkdownRenderer } from './MarkdownRenderer';
+import { InlineEditableText } from './InlineEditableText';
 import { TopicScheduleModal } from './TopicScheduleModal';
 import { formatSubjectSchedule, getSubjectPriority } from '../services/scheduler';
 
 interface SupplicationTreeProps {
   subjects: PrayerSubject[];
   onArchiveCard: (subjectName: string, card: PrayerCard, isEntireThread?: boolean) => void;
+  onArchiveTopic?: (subjectName: string) => void;
   onUnarchiveCard?: (subjectName: string, card: PrayerCard) => void;
   onAddCardUpdate: (subjectName: string, parentCard: PrayerCard, newText: string) => void;
+  onEditCardText?: (subjectName: string, card: PrayerCard, newText: string) => void;
+  onRenameTopic?: (oldName: string, newName: string) => void;
   onAddNewCard: (subjectName: string, text: string) => void;
   onAddNewTopic?: (topicName: string) => void;
   onUpdateSchedule?: (
@@ -48,8 +49,11 @@ interface SupplicationTreeProps {
 export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
   subjects,
   onArchiveCard,
+  onArchiveTopic,
   onUnarchiveCard,
   onAddCardUpdate,
+  onEditCardText,
+  onRenameTopic,
   onAddNewCard,
   onAddNewTopic,
   onUpdateSchedule
@@ -58,7 +62,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
   const [newCardInput, setNewCardInput] = useState<Record<string, string>>({});
   const [updateInput, setUpdateInput] = useState<{ [key: string]: string }>({});
-  const [activeUpdateCard, setActiveUpdateCard] = useState<string | null>(null);
+  const [addingSubPrayerId, setAddingSubPrayerId] = useState<string | null>(null);
   const [schedulingSubject, setSchedulingSubject] = useState<PrayerSubject | null>(null);
   const [newTopicName, setNewTopicName] = useState<string>('');
 
@@ -76,6 +80,25 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
     }));
   };
 
+  const handleStartAddSubPrayer = (groupId: string) => {
+    setExpandedThreads(prev => ({ ...prev, [groupId]: true }));
+    setAddingSubPrayerId(prev => (prev === groupId ? null : groupId));
+  };
+
+  const handleConfirmAddSubPrayer = (subjectName: string, parentCard: PrayerCard, groupId: string) => {
+    const text = (updateInput[groupId] || '').trim();
+    if (!text) return;
+    onAddCardUpdate(subjectName, parentCard, text);
+    setUpdateInput(prev => ({ ...prev, [groupId]: '' }));
+    setAddingSubPrayerId(null);
+    setExpandedThreads(prev => ({ ...prev, [groupId]: true }));
+  };
+
+  const handleCancelAddSubPrayer = (groupId: string) => {
+    setAddingSubPrayerId(null);
+    setUpdateInput(prev => ({ ...prev, [groupId]: '' }));
+  };
+
   // Group cards within a subject by stackGroup or threadId, or treat standalone cards as individual stacks
   const groupCards = (cards: PrayerCard[]) => {
     const groups: { [key: string]: PrayerCard[] } = {};
@@ -86,9 +109,13 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
       groups[key].push(card);
     });
 
-    // Sort cards inside groups chronologically by createdDate
+    // Sort cards inside groups: parent container (archived: true) first, then chronologically by createdDate
     Object.keys(groups).forEach(key => {
-      groups[key].sort((a, b) => new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime());
+      groups[key].sort((a, b) => {
+        if (a.archived && !b.archived) return -1;
+        if (!a.archived && b.archived) return 1;
+        return new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime();
+      });
     });
 
     return groups;
@@ -111,13 +138,21 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
               onClick={() => toggleSubject(subject.name)}
               className="flex items-center justify-between p-4 cursor-pointer hover:bg-neutral-800/40 select-none transition-colors"
             >
-              <div className="flex items-center gap-3">
-                <div className="p-1.5 rounded-lg bg-neutral-800 text-neutral-400">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="p-1.5 rounded-lg bg-neutral-800 text-neutral-400 shrink-0">
                   {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold text-neutral-200 text-base">{subject.name}</h3>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Click-to-edit topic name */}
+                    <InlineEditableText
+                      value={subject.name}
+                      singleLine={true}
+                      onSave={(newName) => onRenameTopic?.(subject.name, newName)}
+                      className="font-semibold text-neutral-200 text-base"
+                      placeholder="Topic name..."
+                    />
+
                     {(() => {
                       const priority = getSubjectPriority(subject);
                       if (priority === 'high') {
@@ -143,7 +178,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {/* Schedule Cadence Badge & Configuration Button */}
                 <button
                   type="button"
@@ -151,7 +186,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                     e.stopPropagation();
                     setSchedulingSubject(subject);
                   }}
-                  className={`text-[10px] font-mono px-2.5 py-1 rounded-full border transition-all flex items-center gap-1.5 ${
+                  className={`text-[10px] font-mono px-2.5 py-1 rounded-full border transition-all flex items-center gap-1.5 cursor-pointer ${
                     subject.schedulingMode === 1
                       ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25 shadow-sm'
                       : 'bg-neutral-800 text-neutral-400 border-neutral-700/60 hover:text-neutral-200 hover:border-neutral-600'
@@ -162,6 +197,21 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                   <span>{formatSubjectSchedule(subject)}</span>
                   <Settings2 className="w-2.5 h-2.5 opacity-60" />
                 </button>
+
+                {onArchiveTopic && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onArchiveTopic(subject.name);
+                    }}
+                    className="text-[10px] font-mono px-2 py-1 rounded-full border border-neutral-700/60 bg-neutral-800 hover:bg-neutral-700 hover:text-amber-300 text-neutral-400 transition-all flex items-center gap-1 cursor-pointer"
+                    title={`Archive topic "${subject.name}" and all its requests`}
+                  >
+                    <Archive className="w-3 h-3" />
+                    <span className="hidden sm:inline">Archive Topic</span>
+                  </button>
+                )}
 
                 <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300 font-mono">
                   {subject.cards.length} cards
@@ -181,7 +231,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                     const isThreadExpanded = !!expandedThreads[groupId];
                     const hasUpdates = updates.length > 0;
                     const latestActiveUpdate = hasUpdates ? updates[updates.length - 1] : null;
-                    const totalSeenCount = updates.reduce((sum, u) => sum + (u.seenCount || 0), rootCard.seenCount || 0);
+                    const isAddingSubPrayer = addingSubPrayerId === groupId;
 
                     return (
                       <div
@@ -192,11 +242,11 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                             : 'border-neutral-800 bg-neutral-900/60 hover:border-neutral-700/80 hover:bg-neutral-900/90'
                         }`}
                       >
-                        {/* Topic Header on Top - Clicking reveals inner updates if hasUpdates */}
+                        {/* Card Header on Top */}
                         <div
                           onClick={hasUpdates ? () => toggleThread(groupId) : undefined}
                           className={`p-3.5 sm:p-4 select-none flex items-start justify-between gap-3 transition-colors ${
-                            hasUpdates 
+                            hasUpdates
                               ? 'cursor-pointer hover:bg-neutral-800/40' 
                               : 'cursor-default'
                           }`}
@@ -213,16 +263,22 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                               </div>
                             )}
 
+                            {/* Root Card Content with Click-to-Edit */}
                             <div className="space-y-1 flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="text-sm font-bold text-neutral-100 tracking-tight">
-                                  {rootCard.text}
-                                </h4>
+                                <InlineEditableText
+                                  value={rootCard.text}
+                                  singleLine={false}
+                                  onSave={(newVal) => onEditCardText?.(subject.name, rootCard, newVal)}
+                                  isMarkdown={rootCard.isMarkdown}
+                                  className="text-sm font-bold text-neutral-100 tracking-tight"
+                                  placeholder="Prayer request name..."
+                                />
 
                                 {hasUpdates && (
-                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-300 border border-blue-500/30 flex items-center gap-1">
-                                    <Layers className="w-3 h-3" />
-                                    {updates.length} {updates.length === 1 ? 'update' : 'updates'}
+                                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-800 text-neutral-400 border border-neutral-700/50 flex items-center gap-1">
+                                    <Layers className="w-3 h-3 text-neutral-500" />
+                                    {updates.length} {updates.length === 1 ? 'sub-prayer' : 'sub-prayers'}
                                   </span>
                                 )}
 
@@ -231,16 +287,12 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                     Archived
                                   </span>
                                 )}
-
-                                <span className="text-[11px] text-neutral-500 font-mono">
-                                  Prayed {totalSeenCount} {totalSeenCount === 1 ? 'time' : 'times'}
-                                </span>
                               </div>
 
                               {/* When collapsed and updates exist, show preview of latest update */}
                               {!isThreadExpanded && latestActiveUpdate && (
                                 <p className="text-xs text-neutral-400 truncate flex items-center gap-1.5 pt-0.5">
-                                  <span className="text-[10px] font-semibold text-sky-400/90 uppercase tracking-wider shrink-0">
+                                  <span className="text-[10px] font-semibold text-amber-400/90 uppercase tracking-wider shrink-0">
                                     Latest:
                                   </span>
                                   <span className="text-neutral-300 truncate">{latestActiveUpdate.text}</span>
@@ -249,48 +301,84 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                             </div>
                           </div>
 
-                          {/* Action Buttons: Archive, + Update */}
+                          {/* Action Buttons: Add Sub-prayer & Archive */}
                           <div className="flex items-center gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
-                            {!hasUpdates && !rootCard.archived && (
-                              <button
-                                onClick={() => onArchiveCard(subject.name, rootCard, false)}
-                                title="Archive & Celebrate in Thanksgiving"
-                                className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-300 flex items-center gap-1 transition-all"
-                              >
-                                <Archive className="w-3.5 h-3.5" />
-                                <span className="hidden sm:inline">Archive</span>
-                              </button>
-                            )}
+                            {/* Add Sub-prayer Button */}
+                            <button
+                              type="button"
+                              onClick={() => handleStartAddSubPrayer(groupId)}
+                              title="Add sub-prayer to this card"
+                              className={`px-2.5 py-1 text-xs rounded-lg border transition-all flex items-center gap-1 cursor-pointer ${
+                                isAddingSubPrayer
+                                  ? 'bg-amber-950/60 text-amber-300 border-amber-600/50 shadow-sm'
+                                  : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-amber-300 border-neutral-700/60'
+                              }`}
+                            >
+                              <Plus className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Sub-prayer</span>
+                            </button>
 
-                            {hasUpdates && (
-                              <>
-                                <button
-                                  onClick={() => onArchiveCard(subject.name, rootCard, true)}
-                                  title="Archive entire topic"
-                                  className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-400 hover:text-neutral-200 flex items-center gap-1 transition-all"
-                                >
-                                  <Archive className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Archive Topic</span>
-                                </button>
-
-                                <button
-                                  onClick={() => {
-                                    setExpandedThreads(prev => ({ ...prev, [groupId]: true }));
-                                    setActiveUpdateCard(activeUpdateCard === groupId ? null : groupId);
-                                  }}
-                                  title="Add update to this topic"
-                                  className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 flex items-center gap-1 transition-all"
-                                >
-                                  <PlusCircle className="w-3.5 h-3.5 text-sky-400" />
-                                  <span>Update</span>
-                                </button>
-                              </>
-                            )}
+                            {/* Archive Button */}
+                            <button
+                              type="button"
+                              onClick={() => onArchiveCard(subject.name, rootCard, hasUpdates)}
+                              title={hasUpdates ? "Archive entire card and all sub-prayers" : "Archive prayer request"}
+                              className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-neutral-700 hover:text-neutral-200 border border-neutral-700/60 text-neutral-400 flex items-center gap-1 transition-all cursor-pointer"
+                            >
+                              <Archive className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Archive</span>
+                            </button>
                           </div>
                         </div>
 
-                        {/* REVEALED INNER UPDATES - ONLY IF hasUpdates */}
-                        {hasUpdates && isThreadExpanded && (
+                        {/* Inline Sub-Prayer Input Form (shown when adding sub-prayer) */}
+                        {isAddingSubPrayer && (
+                          <div className="p-3.5 sm:p-4 pt-0 border-t border-neutral-800/80 bg-neutral-950/60 animate-fadeIn" onClick={e => e.stopPropagation()}>
+                            <div className="space-y-2.5 pt-2">
+                              <input
+                                type="text"
+                                placeholder={`Add sub-prayer for "${rootCard.text}"...`}
+                                value={updateInput[groupId] || ''}
+                                onChange={e => setUpdateInput({ ...updateInput, [groupId]: e.target.value })}
+                                onKeyDown={e => {
+                                  if (e.key === 'Enter' && updateInput[groupId]?.trim()) {
+                                    handleConfirmAddSubPrayer(subject.name, rootCard, groupId);
+                                  } else if (e.key === 'Escape') {
+                                    handleCancelAddSubPrayer(groupId);
+                                  }
+                                }}
+                                autoFocus
+                                className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-xl text-xs sm:text-sm text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 font-serif leading-relaxed shadow-inner"
+                              />
+                              <div className="flex items-center justify-between">
+                                <span className="text-[10px] text-neutral-500 font-mono">
+                                  Enter to add • Esc to cancel
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCancelAddSubPrayer(groupId)}
+                                    className="px-2.5 py-1 text-xs rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmAddSubPrayer(subject.name, rootCard, groupId)}
+                                    disabled={!updateInput[groupId]?.trim()}
+                                    className="px-3 py-1 text-xs rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-neutral-950 font-semibold shadow-sm transition-colors flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>Add Sub-prayer</span>
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Thread Sub-Prayers Details (expanded view) */}
+                        {isThreadExpanded && hasUpdates && (
                           <div className="p-4 pt-2 border-t border-neutral-800/80 bg-neutral-950/70 space-y-3 animate-fadeIn">
                             <div className="space-y-2.5">
                               {updates.map((updateCard, uIdx) => {
@@ -312,7 +400,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                             ? 'bg-neutral-800 text-neutral-400'
                                             : 'bg-neutral-800 text-neutral-300'
                                         }`}>
-                                          Update #{uIdx + 1}
+                                          Sub-prayer #{uIdx + 1}
                                         </span>
                                         <span>{new Date(updateCard.createdDate).toLocaleDateString()}</span>
                                         {isArchived && (
@@ -322,12 +410,8 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                         )}
                                       </div>
 
-                                      <div className="flex items-center gap-2.5">
-                                        <span className="font-mono text-[10px] text-neutral-400">
-                                          Prayed {updateCard.seenCount || 0} {updateCard.seenCount === 1 ? 'time' : 'times'}
-                                        </span>
-
-                                        {/* Dedicated Archive Button for each update */}
+                                      <div className="flex items-center gap-2">
+                                        {/* Dedicated Archive Button for each sub-prayer */}
                                         {!isArchived ? (
                                           <button
                                             type="button"
@@ -335,10 +419,10 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                               e.stopPropagation();
                                               onArchiveCard(subject.name, updateCard, false);
                                             }}
-                                            title="Archive this update (record in Thanksgiving)"
-                                            className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-emerald-950 hover:text-emerald-300 hover:border-emerald-700/50 border border-neutral-700/60 text-neutral-300 flex items-center gap-1 transition-all"
+                                            title="Archive this sub-prayer (record in Thanksgiving)"
+                                            className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-neutral-700 hover:text-neutral-200 border border-neutral-700/60 text-neutral-400 flex items-center gap-1 transition-all cursor-pointer"
                                           >
-                                            <Archive className="w-3.5 h-3.5 text-neutral-400 hover:text-emerald-300" />
+                                            <Archive className="w-3.5 h-3.5" />
                                             <span>Archive</span>
                                           </button>
                                         ) : onUnarchiveCard ? (
@@ -348,8 +432,8 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                               e.stopPropagation();
                                               onUnarchiveCard(subject.name, updateCard);
                                             }}
-                                            title="Restore / Unarchive this update"
-                                            className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 border border-neutral-700/60 flex items-center gap-1 transition-all"
+                                            title="Restore / Unarchive this sub-prayer"
+                                            className="px-2.5 py-1 text-xs rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 border border-neutral-700/60 flex items-center gap-1 transition-all cursor-pointer"
                                           >
                                             <RotateCcw className="w-3.5 h-3.5 text-neutral-400" />
                                             <span>Unarchive</span>
@@ -358,41 +442,42 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                                       </div>
                                     </div>
 
-                                    {/* Clean, readable text - NEVER crossed out! */}
-                                    <div className={`text-xs sm:text-sm leading-relaxed ${isArchived ? 'text-neutral-400' : 'text-neutral-100 font-medium'}`}>
-                                      <MarkdownRenderer content={updateCard.text} isMarkdown={updateCard.isMarkdown} />
-                                    </div>
+                                    {/* Sub-Prayer Text with Click-to-Edit */}
+                                    <InlineEditableText
+                                      value={updateCard.text}
+                                      singleLine={false}
+                                      onSave={(newVal) => onEditCardText?.(subject.name, updateCard, newVal)}
+                                      isMarkdown={updateCard.isMarkdown}
+                                      className={`text-xs sm:text-sm leading-relaxed ${isArchived ? 'text-neutral-400' : 'text-neutral-100 font-medium'}`}
+                                      placeholder="Sub-prayer text..."
+                                    />
                                   </div>
                                 );
                               })}
                             </div>
 
-                            {/* Add Next Update Inline Form */}
-                            <div className="pt-2 border-t border-neutral-800/80 flex gap-2">
+                            {/* Add Next Sub-prayer Inline Form */}
+                            <div className="pt-2 border-t border-neutral-800/80 flex gap-2" onClick={e => e.stopPropagation()}>
                               <input
                                 type="text"
-                                placeholder={`Add next prayer update for ${rootCard.text}...`}
+                                placeholder={`Add next sub-prayer for ${rootCard.text}...`}
                                 value={updateInput[groupId] || ''}
                                 onChange={e => setUpdateInput({ ...updateInput, [groupId]: e.target.value })}
                                 onKeyDown={e => {
                                   if (e.key === 'Enter' && updateInput[groupId]?.trim()) {
-                                    onAddCardUpdate(subject.name, rootCard, updateInput[groupId].trim());
-                                    setUpdateInput({ ...updateInput, [groupId]: '' });
+                                    handleConfirmAddSubPrayer(subject.name, rootCard, groupId);
                                   }
                                 }}
-                                className="flex-1 px-3 py-1.5 bg-neutral-900 border border-neutral-700 rounded-xl text-xs text-neutral-100 focus:outline-none focus:border-sky-500"
+                                className="flex-1 px-3 py-1.5 bg-neutral-900 border border-neutral-700 rounded-xl text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 font-serif leading-relaxed shadow-inner"
                               />
                               <button
-                                onClick={() => {
-                                  if (updateInput[groupId]?.trim()) {
-                                    onAddCardUpdate(subject.name, rootCard, updateInput[groupId].trim());
-                                    setUpdateInput({ ...updateInput, [groupId]: '' });
-                                  }
-                                }}
-                                className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-semibold shadow-sm transition-all flex items-center gap-1"
+                                type="button"
+                                onClick={() => handleConfirmAddSubPrayer(subject.name, rootCard, groupId)}
+                                disabled={!updateInput[groupId]?.trim()}
+                                className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-neutral-950 rounded-xl text-xs font-semibold shadow-sm transition-all flex items-center gap-1 cursor-pointer"
                               >
-                                <PlusCircle className="w-3.5 h-3.5" />
-                                <span>Post Update</span>
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Add Sub-prayer</span>
                               </button>
                             </div>
                           </div>
@@ -402,7 +487,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                   })
                 )}
 
-                {/* Add new card to this subject */}
+                {/* Add New Request to Topic */}
                 <div className="pt-2">
                   <div className="flex gap-2">
                     <input
@@ -416,18 +501,21 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                           setNewCardInput({ ...newCardInput, [subject.name]: '' });
                         }
                       }}
-                      className="flex-1 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-neutral-200 focus:outline-none focus:border-amber-500"
+                      className="flex-1 px-3.5 py-2 text-xs font-serif bg-neutral-900 border border-neutral-800 rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 transition-colors shadow-inner"
                     />
                     <button
+                      type="button"
                       onClick={() => {
                         if (newCardInput[subject.name]?.trim()) {
                           onAddNewCard(subject.name, newCardInput[subject.name].trim());
                           setNewCardInput({ ...newCardInput, [subject.name]: '' });
                         }
                       }}
-                      className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all"
+                      disabled={!newCardInput[subject.name]?.trim()}
+                      className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer"
                     >
-                      <PlusCircle className="w-3.5 h-3.5" /> Add
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
                     </button>
                   </div>
                 </div>
@@ -439,12 +527,8 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
 
       {/* Add New Topic to Supplication */}
       {onAddNewTopic && (
-        <div className="p-4 rounded-2xl border border-dashed border-neutral-800 bg-neutral-900/40 hover:border-neutral-700 transition-all">
-          <h4 className="text-xs font-semibold text-neutral-300 mb-2 flex items-center gap-1.5">
-            <PlusCircle className="w-4 h-4 text-sky-400" />
-            Add New Topic to Supplication
-          </h4>
-          <div className="flex gap-2">
+        <div className="border border-neutral-800/80 bg-neutral-900/40 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input
               type="text"
               placeholder="Topic name (e.g. Extended Family, Workplace, Neighbors)..."
@@ -453,40 +537,41 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
               onKeyDown={e => {
                 if (e.key === 'Enter' && newTopicName.trim()) {
                   onAddNewTopic(newTopicName.trim());
-                  setExpandedSubjects(prev => ({ ...prev, [newTopicName.trim()]: true }));
                   setNewTopicName('');
                 }
               }}
-              className="flex-1 px-3 py-2 bg-neutral-900 border border-neutral-800 rounded-xl text-xs text-neutral-200 focus:outline-none focus:border-sky-500"
+              className="flex-1 px-3.5 py-2 text-xs font-sans bg-neutral-900 border border-neutral-800 rounded-xl text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-amber-500 transition-colors shadow-inner"
             />
             <button
               type="button"
               onClick={() => {
                 if (newTopicName.trim()) {
                   onAddNewTopic(newTopicName.trim());
-                  setExpandedSubjects(prev => ({ ...prev, [newTopicName.trim()]: true }));
                   setNewTopicName('');
                 }
               }}
-              className="px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all shadow-sm"
+              disabled={!newTopicName.trim()}
+              className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 rounded-xl text-xs font-medium flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer"
             >
-              <PlusCircle className="w-3.5 h-3.5" /> Add Topic
+              <Plus className="w-3.5 h-3.5 text-amber-400" />
+              <span>Add Topic</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Topic Scheduling Modal */}
-      <TopicScheduleModal
-        isOpen={!!schedulingSubject}
-        onClose={() => setSchedulingSubject(null)}
-        subject={schedulingSubject}
-        onSaveSchedule={(name, sched) => {
-          if (onUpdateSchedule) {
-            onUpdateSchedule(name, sched);
-          }
-        }}
-      />
+      {/* Topic Scheduling & Frequency Modal */}
+      {schedulingSubject && onUpdateSchedule && (
+        <TopicScheduleModal
+          isOpen={!!schedulingSubject}
+          subject={schedulingSubject}
+          onClose={() => setSchedulingSubject(null)}
+          onSaveSchedule={(subjName, sched) => {
+            onUpdateSchedule(subjName, sched);
+            setSchedulingSubject(null);
+          }}
+        />
+      )}
     </div>
   );
 };

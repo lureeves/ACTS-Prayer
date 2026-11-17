@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef, useCallback } from 'react';
-import { Play, Pause, RotateCcw, BellRing } from 'lucide-react';
+import { Play, Pause, RotateCcw } from 'lucide-react';
 
 export interface TimerBarHandle {
   toggleRunning: () => void;
@@ -95,7 +95,6 @@ export const TimerBar = forwardRef<TimerBarHandle, TimerBarProps>(({
             setIsFinished(true);
             if (!chimePlayedRef.current) {
               chimePlayedRef.current = true;
-              if (soundEnabled) playSoftChime();
               if (onTimeUp) onTimeUp();
             }
             return 0;
@@ -145,8 +144,8 @@ export const TimerBar = forwardRef<TimerBarHandle, TimerBarProps>(({
       >
         <span
           className={`font-mono text-base sm:text-lg font-semibold tracking-wider transition-colors ${
-            isFinished
-              ? 'text-amber-400 animate-pulse'
+            isFinished || secondsRemaining === 0
+              ? 'text-neutral-400'
               : secondsRemaining < 60
               ? 'text-rose-400'
               : isRunning
@@ -156,11 +155,7 @@ export const TimerBar = forwardRef<TimerBarHandle, TimerBarProps>(({
         >
           {formattedTime}
         </span>
-        {isFinished ? (
-          <span className="flex items-center gap-1 text-[10px] px-1.5 py-0.2 bg-amber-500/20 text-amber-300 rounded-full font-medium">
-            <BellRing className="w-2.5 h-2.5 animate-bounce" /> Time is up
-          </span>
-        ) : !isRunning ? (
+        {!isFinished && !isRunning && secondsRemaining > 0 ? (
           <span className="text-[10px] font-mono px-1.5 py-0.2 bg-neutral-800/80 text-neutral-400 rounded-full font-medium">
             paused
           </span>

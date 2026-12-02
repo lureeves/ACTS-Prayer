@@ -2,13 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+html.dark,
+[data-theme='dark'] {
+  color-scheme: dark;
+  /* Neutral scale - Dark theme */
+  --color-neutral-50: 250 250 250;
+  --color-neutral-100: 245 245 245;
+  --color-neutral-200: 229 229 229;
+  --color-neutral-300: 212 212 212;
+  --color-neutral-400: 163 163 163;
+  --color-neutral-500: 115 115 115;
+  --color-neutral-600: 82 82 82;
+  --color-neutral-700: 64 64 64;
+  --color-neutral-800: 38 38 38;
+  --color-neutral-900: 23 23 23;
+  --color-neutral-950: 10 10 10;
+}
+
+html.light,
+[data-theme='light'] {
+  color-scheme: light;
+  /* Neutral scale - Light theme */
+  --color-neutral-50: 15 23 42;       /* Deepest contrast */
+  --color-neutral-100: 15 23 42;      /* Primary headings / titles: slate-900 #0f172a */
+  --color-neutral-200: 30 41 59;      /* Body / card title text: slate-800 #1e293b */
+  --color-neutral-300: 51 65 85;      /* Secondary text: slate-700 #334155 */
+  --color-neutral-400: 71 85 105;     /* Muted labels: slate-600 #475569 */
+  --color-neutral-500: 100 116 139;   /* Placeholders / subtle: slate-500 #64748b */
+  --color-neutral-600: 148 163 184;   /* Dividers: slate-400 #94a3b8 */
+  --color-neutral-700: 203 213 225;   /* Active borders: slate-300 #cbd5e1 */
+  --color-neutral-800: 226 232 240;   /* Card borders / button pill bg: slate-200 #e2e8f0 */
+  --color-neutral-900: 255 255 255;   /* Card / modal / navbar surface: pure white #ffffff */
+  --color-neutral-950: 248 250 252;   /* Main canvas background: light slate #f8fafc */
+}
+
 @layer base {
   body {
     @apply bg-neutral-950 text-neutral-100 antialiased font-sans overflow-x-hidden;
   }
 }
 
-/* Custom scrollbars for clean macOS distraction-free look */
+/* Scrollbars: dark vs light */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -27,13 +62,103 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
-/* Safe area inset for macOS window buttons */
-.titlebar-drag-region {
-  -webkit-app-region: drag;
+.light ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
 }
 
-.no-drag {
+.light ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+/* Safe area inset for macOS window buttons & draggable titlebar header */
+.titlebar-drag-region {
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.no-drag,
+.no-drag * {
   -webkit-app-region: no-drag;
+}
+
+/* iOS Dynamic Island, Notch & Home Indicator safe-area utilities */
+.ios-standalone-spacer {
+  display: none;
+  height: 0;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.safe-top-header {
+  padding-top: calc(0.625rem + env(safe-area-inset-top, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Explicit top spacer for iPhone/iPad Home Screen standalone app (clears Dynamic Island) */
+html.ios-standalone .ios-standalone-spacer {
+  display: block;
+  height: max(env(safe-area-inset-top, 0px), 59px);
+  background-color: #0a0a0a;
+  margin-left: calc(max(1rem, env(safe-area-inset-left, 0px)) * -1);
+  margin-right: calc(max(1rem, env(safe-area-inset-right, 0px)) * -1);
+  width: auto;
+}
+
+html.ios-standalone .safe-top-header {
+  padding-top: 0;
+}
+
+@media (display-mode: standalone) and (pointer: coarse) {
+  .ios-standalone-spacer {
+    display: block;
+    height: max(env(safe-area-inset-top, 0px), 59px);
+    background-color: #0a0a0a;
+    margin-left: calc(max(1rem, env(safe-area-inset-left, 0px)) * -1);
+    margin-right: calc(max(1rem, env(safe-area-inset-right, 0px)) * -1);
+    width: auto;
+  }
+
+  .safe-top-header {
+    padding-top: 0;
+  }
+}
+
+@media (min-width: 640px) {
+  .safe-top-header {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+
+  html.ios-standalone .ios-standalone-spacer {
+    margin-left: calc(max(1.5rem, env(safe-area-inset-left, 0px)) * -1);
+    margin-right: calc(max(1.5rem, env(safe-area-inset-right, 0px)) * -1);
+  }
+}
+
+.safe-bottom-bar {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-bottom-main {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.safe-bottom-toast {
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+.safe-modal-inset {
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+.h-dvh-screen {
+  height: 100vh;
+  height: 100dvh;
 }
 
 /* Discrete Undo Toast 5s Fade & Hover Pause */
@@ -68,4 +193,123 @@
   animation-play-state: paused !important;
   opacity: 1 !important;
   transform: translate(-50%, 0) !important;
+}
+
+/* =========================================================================
+   LIGHT THEME POLISH & CONTRAST RULES
+   ========================================================================= */
+
+/* Amber Buttons always keep dark readable text */
+.light .bg-amber-500,
+.light .bg-amber-500:hover,
+.light .hover\:bg-amber-400:hover,
+.light .from-amber-600 .text-neutral-950,
+.light .bg-gradient-to-tr .text-neutral-950 {
+  color: #0f172a !important;
+}
+
+/* Elements with hover:text-white should hover to deep dark slate in light mode */
+.light .hover\:text-white:hover {
+  color: #0f172a !important;
+}
+
+/* Card surfaces receive subtle elevation in light mode */
+.light .bg-neutral-900,
+.light .bg-neutral-900\/60,
+.light .bg-neutral-900\/80,
+.light .bg-neutral-900\/90 {
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+}
+
+/* Modal and dialog shadows in light mode */
+.light .shadow-2xl,
+.light .shadow-xl {
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.12), 0 8px 10px -6px rgba(15, 23, 42, 0.08) !important;
+}
+
+/* Modal dark backdrops become soft translucent scrims in light mode */
+.light .bg-black\/70,
+.light .bg-black\/75,
+.light .bg-black\/80 {
+  background-color: rgba(15, 23, 42, 0.38) !important;
+}
+
+/* Badge Text Contrast in Light Mode */
+.light .text-amber-400,
+.light .text-amber-300 {
+  color: #b45309 !important; /* amber-700 */
+}
+
+.light .text-rose-400,
+.light .text-rose-300 {
+  color: #be123c !important; /* rose-700 */
+}
+
+.light .text-emerald-400,
+.light .text-emerald-300 {
+  color: #047857 !important; /* emerald-700 */
+}
+
+.light .text-sky-400,
+.light .text-sky-300 {
+  color: #0369a1 !important; /* sky-700 */
+}
+
+.light .text-blue-300 {
+  color: #1d4ed8 !important; /* blue-700 */
+}
+
+/* Colored Tinted Box / Badge Backgrounds in Light Mode */
+.light .bg-amber-950\/40,
+.light .bg-amber-950\/60 {
+  background-color: rgba(254, 243, 199, 0.8) !important; /* amber-100 */
+}
+
+.light .bg-rose-950\/40,
+.light .bg-rose-950\/60 {
+  background-color: rgba(255, 228, 230, 0.8) !important; /* rose-100 */
+}
+
+.light .bg-emerald-950\/40,
+.light .bg-emerald-950\/60 {
+  background-color: rgba(209, 250, 229, 0.8) !important; /* emerald-100 */
+}
+
+.light .bg-sky-950\/40,
+.light .bg-sky-950\/50 {
+  background-color: rgba(224, 242, 254, 0.8) !important; /* sky-100 */
+}
+
+.light .bg-blue-950\/50 {
+  background-color: rgba(219, 234, 254, 0.8) !important; /* blue-100 */
+}
+
+/* Tinted Borders in Light Mode */
+.light .border-amber-500\/30,
+.light .border-amber-500\/40,
+.light .border-amber-600\/30,
+.light .border-amber-600\/50 {
+  border-color: rgba(217, 119, 6, 0.35) !important;
+}
+
+.light .border-rose-500\/30,
+.light .border-rose-500\/40,
+.light .border-rose-600\/30 {
+  border-color: rgba(225, 29, 72, 0.35) !important;
+}
+
+.light .border-emerald-500\/30,
+.light .border-emerald-500\/40,
+.light .border-emerald-600\/30 {
+  border-color: rgba(5, 150, 105, 0.35) !important;
+}
+
+.light .border-sky-500\/30,
+.light .border-sky-500\/40,
+.light .border-sky-600\/30 {
+  border-color: rgba(2, 132, 199, 0.35) !important;
+}
+
+.light .border-blue-500\/30 {
+  border-color: rgba(37, 99, 235, 0.35) !important;
 }

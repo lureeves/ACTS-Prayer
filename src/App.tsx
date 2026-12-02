@@ -12,10 +12,14 @@ import {
   HeartHandshake,
   X,
   Cloud,
-  RotateCcw
+  RotateCcw,
+  Loader2,
+  Check,
+  AlertCircle
 } from 'lucide-react';
 import { PrayerData, AppSettings, PrayerCard, PrayerSubject, PrayerCategory, ScheduleCadenceType, EveryNWeeksSchedule, TopicPriority } from './types/prayer';
 import { loadPrayerData, savePrayerData, loadSettings, saveSettings, isTauriEnvironment } from './services/storage';
+import { applyTheme, setupSystemThemeListener } from './services/theme';
 import { 
   generateSessionPlan, 
   syncDailyRotation, 
@@ -27,9 +31,13 @@ import {
 import { 
   sanitizeThreadUpdates, 
   moveCardsToArchive, 
+  archiveEntireTopic,
   undoArchiveCards,
+  undoArchiveTopic,
   addNewCard, 
   addCardUpdate, 
+  editCardText,
+  renameTopic,
   unarchiveCard,
   deleteArchivedCard,
   deleteArchivedSubject
@@ -41,6 +49,7 @@ import { SupplicationTree } from './components/SupplicationTree';
 import { CategoryCardsView } from './components/CategoryCardsView';
 import { ArchiveToThanksgivingModal } from './components/ArchiveToThanksgivingModal';
 import { DEFAULT_PRAYER_DATA } from './data/defaultData';
+import { handleWindowDrag, handleWindowDoubleClick } from './utils/windowDrag';
 
 export function App() {
   const [prayerData, setPrayerData] = useState<PrayerData | null>(null);
@@ -53,7 +62,8 @@ export function App() {
   const [archiveToast, setArchiveToast] = useState<{ subjectName: string; card: PrayerCard; archivedCards: PrayerCard[]; text: string } | null>(null);
   const [currentFilePath, setCurrentFilePath] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [saveStatus, setSaveStatus] = useState<'synced' | 'saving'>('synced');
+  const [saveStatus, setSaveStatus] = useState<'synced' | 'saving' | 'error'>('synced');
+  const [lastSaveError, setLastSaveError] = useState<string | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
   const toastStartTimeRef = useRef<number>(0);
@@ -94,6 +104,18 @@ export function App() {
       toastTimerRef.current = null;
     }, toastRemainingTimeRef.current);
   };
+
+  // Synchronize theme on launch and when settings.theme changes
+  useEffect(() => {
+    applyTheme(settings.theme || 'dark');
+
+    if ((settings.theme || 'dark') === 'system') {
+      const cleanup = setupSystemThemeListener(() => {
+        applyTheme('system');
+      });
+      return cleanup;
+    }
+  }, [settings.theme]);
 
   // Load state on launch and automatically sync daily rotation
   useEffect(() => {
@@ -140,17 +162,37 @@ export function App() {
   }, [settings.filePath, settings.supplicationTopicsLimit]);
 
   // Synchronize state changes to local JSON file
-  const persistState = useCallback(async (updatedData: PrayerData) => {
+  const persistState = useCallback(async (updatedData: PrayerData, customPath?: string) => {
     setPrayerData(updatedData);
     setSaveStatus('saving');
+    setLastSaveError(null);
+    const startTime = Date.now();
     try {
-      await savePrayerData(updatedData, settings.filePath);
-      setTimeout(() => setSaveStatus('synced'), 400);
-    } catch (err) {
-      console.error('Save failed:', err);
-      setSaveStatus('synced');
+      const target = customPath || currentFilePath || settings.filePath;
+      const result = await savePrayerData(updatedData, target);
+      const elapsed = Date.now() - startTime;
+      const remainingDelay = Math.max(0, 450 - elapsed);
+
+      setTimeout(() => {
+        if (result.success) {
+          setSaveStatus('synced');
+          if (result.filePath && result.filePath !== currentFilePath) {
+            setCurrentFilePath(result.filePath);
+          }
+        } else {
+          console.error('[App] Save error:', result.error);
+          setSaveStatus('error');
+          setLastSaveError(result.error || 'Failed to write file');
+        }
+      }, remainingDelay);
+    } catch (err: any) {
+      console.error('[App] Save failed:', err);
+      setTimeout(() => {
+        setSaveStatus('error');
+        setLastSaveError(err?.message || 'Failed to save');
+      }, 300);
     }
-  }, [settings.filePath]);
+  }, [currentFilePath, settings.filePath]);
 
   // Automatic daily rotation check (advances at midnight or when awakening after a new day)
   useEffect(() => {
@@ -213,15 +255,6 @@ export function App() {
     };
   }, []);
 
-  if (!prayerData) {
-    return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-neutral-950 text-neutral-400">
-        <Sparkles className="w-8 h-8 animate-spin text-amber-500 mb-3" />
-        <p className="text-sm">Loading prayer journal...</p>
-      </div>
-    );
-  }
-
   // Pre-generate today's session plan based on scheduling engine & daily rotation offsets
   const sessionPlan = useMemo(() => {
     if (!prayerData) return { Adoration: [], Confession: [], Thanksgiving: [], Supplication: [] };
@@ -234,10 +267,21 @@ export function App() {
     );
   }, [prayerData, settings.supplicationTopicsLimit]);
 
-  const totalSessionCards = Object.values(sessionPlan).reduce(
-    (acc, topics) => acc + topics.reduce((sum, t) => sum + t.cards.length, 0),
-    0
-  );
+  const totalSessionCards = useMemo(() => {
+    return Object.values(sessionPlan).reduce(
+      (acc, topics) => acc + topics.reduce((sum, t) => sum + t.cards.length, 0),
+      0
+    );
+  }, [sessionPlan]);
+
+  if (!prayerData) {
+    return (
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-neutral-950 text-neutral-400">
+        <Sparkles className="w-8 h-8 animate-spin text-amber-500 mb-3" />
+        <p className="text-sm">Loading prayer journal...</p>
+      </div>
+    );
+  }
 
   // Mark topic and its cards as prayed in session (records prayer history without advancing daily queue)
   const handleTopicPrayed = (categoryName: string, subjectName: string, cards: PrayerCard[]) => {
@@ -330,14 +374,35 @@ export function App() {
     }
   };
 
+  // Archive an entire topic / subject to Archive tab
+  const handleArchiveTopic = (categoryName: string, subjectName: string): PrayerCard[] => {
+    if (!prayerData) return [];
+    const { updatedCategories, archivedCards } = archiveEntireTopic(prayerData.Categories, categoryName, subjectName);
+    persistState({ ...prayerData, Categories: updatedCategories });
+
+    if (!isSessionActive) {
+      showDashboardUndoToast({
+        subjectName,
+        card: archivedCards[0] || { text: subjectName, createdDate: new Date().toISOString(), ordering: 0, archived: true, seenCount: 0, isMarkdown: false },
+        archivedCards,
+        text: `Topic "${subjectName}"`
+      });
+    }
+
+    return archivedCards;
+  };
+
   // Undo archive: remove cards from Archive category and restore to active category & subject
-  const handleUndoArchive = (subjectName: string, cardsToRestore: PrayerCard[]) => {
+  const handleUndoArchive = (subjectName: string, cardsToRestore: PrayerCard[], categoryName?: string) => {
     if (!prayerData) return;
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
-    const { updatedCategories } = undoArchiveCards(prayerData.Categories, subjectName, cardsToRestore);
+    const catName = categoryName || cardsToRestore[0]?.originalCategory;
+    const { updatedCategories } = catName
+      ? undoArchiveTopic(prayerData.Categories, catName, subjectName, cardsToRestore)
+      : undoArchiveCards(prayerData.Categories, subjectName, cardsToRestore);
     persistState({ ...prayerData, Categories: updatedCategories });
     setArchiveToast(null);
   };
@@ -402,30 +467,25 @@ export function App() {
   // Edit prayer card or sub-prayer text inline
   const handleEditCardText = (categoryName: string, subjectName: string, card: PrayerCard, newText: string) => {
     if (!prayerData || !newText.trim()) return;
-    const norm = (str?: string) => (str || '').trim().toLowerCase().replace(/[\u2018\u2019']/g, "'");
-    const normCat = norm(categoryName);
-    const normSub = norm(subjectName);
+    const { updatedCategories, updatedCard } = editCardText(
+      prayerData.Categories,
+      categoryName,
+      subjectName,
+      card,
+      newText
+    );
+    if (updatedCard) {
+      persistState({ ...prayerData, Categories: updatedCategories });
+    }
+  };
 
-    const updatedCategories = prayerData.Categories.map(cat => {
-      if (norm(cat.name) === normCat) {
-        const updatedSubjects = cat.subjects.map(sub => {
-          if (norm(sub.name) === normSub) {
-            const updatedCards = sub.cards.map(c => {
-              if (c.createdDate === card.createdDate) {
-                return { ...c, text: newText.trim() };
-              }
-              return c;
-            });
-            return { ...sub, cards: updatedCards };
-          }
-          return sub;
-        });
-        return { ...cat, subjects: updatedSubjects };
-      }
-      return cat;
-    });
-
-    persistState({ ...prayerData, Categories: updatedCategories });
+  // Rename topic / subject inline
+  const handleRenameTopic = (categoryName: string, oldName: string, newName: string) => {
+    if (!prayerData || !newName.trim() || oldName === newName.trim()) return;
+    const { updatedCategories, success } = renameTopic(prayerData.Categories, oldName, newName, categoryName);
+    if (success) {
+      persistState({ ...prayerData, Categories: updatedCategories });
+    }
   };
 
   // Restore / Unarchive Card from Archive category back to active category & subject
@@ -566,34 +626,69 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col font-sans selection:bg-amber-500 selection:text-black">
-      {/* Top Navbar - Reformatted for half-screen and split-view macOS windows */}
-      <header className="titlebar-drag-region sticky top-0 z-40 bg-neutral-950/90 backdrop-blur-md border-b border-neutral-800/80 px-4 sm:px-6 py-2.5 space-y-2">
+      {/* Top Navbar - Reformatted for half-screen, split-view macOS windows, and iPhone Dynamic Island */}
+      <header
+        data-tauri-drag-region
+        onMouseDown={handleWindowDrag}
+        onDoubleClick={handleWindowDoubleClick}
+        className="titlebar-drag-region safe-top-header sticky top-0 z-40 bg-neutral-950/90 backdrop-blur-md border-b border-neutral-800/80 pb-2.5 space-y-2 select-none"
+      >
+        <div data-tauri-drag-region className="ios-standalone-spacer" aria-hidden="true" />
         {/* Top Row: App Branding + Action Buttons */}
-        <div className="flex items-center justify-between gap-2">
+        <div data-tauri-drag-region className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between ${isTauri ? 'pl-[70px]' : ''}`}>
           {/* Left: App Title & Status */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-400 flex items-center justify-center text-neutral-950 font-bold shadow-sm shadow-amber-500/20 shrink-0">
-              <Flame className="w-4 h-4 fill-current" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="text-xs sm:text-sm font-semibold tracking-tight text-neutral-100 whitespace-nowrap">ACTS Prayer</h1>
-                <span className="text-[9px] px-1.5 py-0.2 rounded-full font-mono bg-neutral-800 text-neutral-400 inline-flex items-center gap-1">
-                  {isTauri ? <Laptop className="w-2.5 h-2.5 text-emerald-400" /> : <Globe className="w-2.5 h-2.5 text-sky-400" />}
-                  {isTauri ? 'Native' : 'Web'}
-                </span>
-                <span className={`text-[9px] font-mono flex items-center gap-0.5 ${
-                  saveStatus === 'saving' ? 'text-amber-400 animate-pulse' : 'text-neutral-500'
-                }`}>
-                  <FileCheck className="w-2.5 h-2.5" />
-                  {saveStatus === 'saving' ? 'Syncing' : 'Saved'}
-                </span>
+          <div data-tauri-drag-region className="flex items-center justify-between sm:justify-start gap-2 min-w-0 shrink">
+            <div data-tauri-drag-region className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-amber-600 to-amber-400 flex items-center justify-center text-neutral-950 font-bold shadow-sm shadow-amber-500/20 shrink-0">
+                <Flame className="w-4 h-4 fill-current" />
               </div>
+              <div data-tauri-drag-region className="min-w-0">
+                <div data-tauri-drag-region className="flex items-center gap-1.5 flex-wrap">
+                  <h1 className="text-xs sm:text-sm font-semibold tracking-tight text-neutral-100 whitespace-nowrap">ACTS Prayer</h1>
+                  <span className="hidden sm:inline-flex text-[9px] px-1.5 py-0.2 rounded-full font-mono bg-neutral-800 text-neutral-400 items-center gap-1">
+                    {isTauri ? <Laptop className="w-2.5 h-2.5 text-emerald-400" /> : <Globe className="w-2.5 h-2.5 text-sky-400" />}
+                    {isTauri ? 'Native' : 'Web'}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium transition-all duration-200 border cursor-default select-none shrink-0 ${
+                saveStatus === 'saving'
+                  ? 'bg-amber-950/40 border-amber-500/40 text-amber-300 shadow-sm shadow-amber-500/10'
+                  : saveStatus === 'error'
+                  ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                  : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200 hover:border-neutral-700'
+              }`}
+              title={
+                saveStatus === 'saving'
+                  ? `Saving changes to ${currentFilePath.split('/').pop() || 'file'}...`
+                  : saveStatus === 'error'
+                  ? `Save error: ${lastSaveError || 'Could not write to file'}`
+                  : `Auto-saved to: ${currentFilePath || 'local file'}`
+              }
+            >
+              {saveStatus === 'saving' ? (
+                <>
+                  <Loader2 className="w-3 h-3 text-amber-400 animate-spin shrink-0" />
+                  <span className="font-sans">Saving...</span>
+                </>
+              ) : saveStatus === 'error' ? (
+                <>
+                  <AlertCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                  <span className="font-sans">Save Error</span>
+                </>
+              ) : (
+                <>
+                  <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span className="font-sans">Saved</span>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Right: Primary Actions (Always visible on half-screen) */}
-          <div className="no-drag flex items-center gap-1.5 shrink-0">
+          {/* Right: Primary Actions (Always visible & tappable on mobile and half-screen) */}
+          <div className="no-drag flex items-center justify-between sm:justify-end gap-1.5 shrink-0" onClick={e => e.stopPropagation()}>
             {/* Quick Capture (Cmd+Shift+P) */}
             <button
               onClick={() => setIsQuickCaptureOpen(true)}
@@ -601,8 +696,8 @@ export function App() {
               className="px-2.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 rounded-xl text-xs font-medium flex items-center gap-1 transition-all active:scale-95"
             >
               <Plus className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">New Request</span>
-              <span className="sm:hidden">New</span>
+              <span className="hidden md:inline">New Request</span>
+              <span className="md:hidden">New</span>
             </button>
 
             {/* Start ACTS Guided Session */}
@@ -612,7 +707,8 @@ export function App() {
               className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-neutral-950 font-semibold rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/20 active:scale-95 whitespace-nowrap"
             >
               <Play className="w-3 h-3 fill-current" />
-              <span>Start Session</span>
+              <span className="hidden sm:inline">Start Session</span>
+              <span className="sm:hidden">Start</span>
               <span className="font-mono text-[10px] px-1.5 py-0.2 bg-neutral-950/20 rounded-full">
                 {totalSessionCards}
               </span>
@@ -625,8 +721,8 @@ export function App() {
               className="px-2.5 sm:px-3 py-1.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/80 hover:border-amber-500/50 text-neutral-200 hover:text-amber-400 font-medium rounded-xl text-xs flex items-center gap-1.5 transition-all shadow-sm active:scale-95 whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span className="hidden sm:inline">Fresh Session</span>
-              <span className="sm:hidden">Fresh</span>
+              <span className="hidden md:inline">Fresh Session</span>
+              <span className="md:hidden">Fresh</span>
             </button>
 
             {/* iCloud Sync & Storage */}
@@ -650,15 +746,15 @@ export function App() {
         </div>
 
         {/* Bottom Row: Category Navigation Tabs (Comfortably spans across half screen) */}
-        <div className="no-drag flex items-center justify-center">
-          <nav className="flex items-center gap-0.5 bg-neutral-900/90 border border-neutral-800 p-1 rounded-xl shadow-inner w-full max-w-xl justify-between overflow-x-auto no-scrollbar">
+        <div data-tauri-drag-region className="flex items-center justify-center">
+          <nav className="no-drag flex items-center gap-0.5 bg-neutral-900/90 border border-neutral-800 p-1 rounded-xl shadow-inner w-full max-w-xl justify-between overflow-x-auto no-scrollbar" onClick={e => e.stopPropagation()}>
             {['Adoration', 'Confession', 'Thanksgiving', 'Supplication', 'Archive'].map(tab => {
               const isActive = activeTab.toLowerCase() === tab.toLowerCase();
               return (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  className={`flex-1 text-center py-1 px-1 sm:px-2 rounded-lg text-xs font-medium transition-all truncate whitespace-nowrap ${
+                  className={`shrink-0 sm:flex-1 text-center py-1 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap ${
                     isActive
                       ? 'bg-neutral-800 text-neutral-100 shadow-sm font-semibold'
                       : 'text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800/40'
@@ -673,7 +769,7 @@ export function App() {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 md:p-8 space-y-6">
+      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 md:p-8 space-y-6 safe-bottom-main">
         {/* Category Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-neutral-800">
           <div>
@@ -741,8 +837,11 @@ export function App() {
               key={activeCategory.name}
               subjects={activeCategory.subjects}
               onArchiveCard={handleArchiveRequest}
+              onArchiveTopic={(subName) => handleArchiveTopic('Supplication', subName)}
               onUnarchiveCard={handleUnarchiveCard}
               onAddCardUpdate={handleAddCardUpdate}
+              onEditCardText={(sub, card, txt) => handleEditCardText('Supplication', sub, card, txt)}
+              onRenameTopic={(oldName, newName) => handleRenameTopic('Supplication', oldName, newName)}
               onAddNewCard={(sub, txt) => handleAddNewCard(sub, txt)}
               onAddNewTopic={(topicName) => handleAddNewTopic('Supplication', topicName)}
               onUpdateSchedule={(subName, sched) => handleUpdateTopicSchedule('Supplication', subName, sched)}
@@ -757,6 +856,9 @@ export function App() {
               onDeleteSubject={handleDeleteArchivedSubject}
               onAddNewCard={(sub, txt) => handleAddNewCard(sub, txt)}
               onAddNewTopic={(topicName) => handleAddNewTopic(activeCategory.name, topicName)}
+              onRenameTopic={(oldName, newName) => handleRenameTopic(activeCategory.name, oldName, newName)}
+              onEditCardText={(sub, card, txt) => handleEditCardText(activeCategory.name, sub, card, txt)}
+              onAddCardUpdate={handleAddCardUpdate}
             />
           )
         ) : (
@@ -770,7 +872,7 @@ export function App() {
       {archiveToast && !isSessionActive && (
         <div
           key={archiveToastKey}
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-neutral-900/95 border border-neutral-700/80 shadow-2xl backdrop-blur-md text-xs animate-undo-fade select-none group/undo"
+          className="fixed safe-bottom-toast left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-neutral-900/95 border border-neutral-700/80 shadow-2xl backdrop-blur-md text-xs animate-undo-fade select-none group/undo"
           onMouseEnter={handleToastMouseEnter}
           onMouseLeave={handleToastMouseLeave}
         >
@@ -807,8 +909,11 @@ export function App() {
         onEditCardText={handleEditCardText}
         onAddCardUpdate={handleAddCardUpdate}
         onArchiveCard={handleArchiveRequest}
+        onArchiveTopic={handleArchiveTopic}
         onUndoArchive={handleUndoArchive}
         onAddNewCard={handleAddNewCard}
+        saveStatus={saveStatus}
+        currentFilePath={currentFilePath}
       />
 
       {/* Preferences & Storage Modal */}
@@ -816,13 +921,27 @@ export function App() {
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
-        onSaveSettings={(newSettings) => {
+        onSaveSettings={async (newSettings) => {
           setSettings(newSettings);
           saveSettings(newSettings);
+          applyTheme(newSettings.theme || 'dark');
+          if (newSettings.filePath && prayerData) {
+            setCurrentFilePath(newSettings.filePath);
+            await savePrayerData(prayerData, newSettings.filePath);
+          }
         }}
         prayerData={prayerData}
-        onImportData={persistState}
+        onImportData={(newData: PrayerData, newPath?: string) => {
+          if (newPath) setCurrentFilePath(newPath);
+          persistState(newData, newPath);
+        }}
         currentFilePath={currentFilePath}
+        onSaveNow={async () => {
+          if (prayerData) {
+            return await savePrayerData(prayerData, currentFilePath || settings.filePath);
+          }
+          return { success: false, filePath: '', error: 'No prayer data loaded' };
+        }}
       />
 
       {/* Quick Capture Floating Modal (Cmd+Shift+P) */}

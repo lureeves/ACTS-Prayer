@@ -258,6 +258,80 @@ export function moveCardsToArchive(
 }
 
 /**
+ * Moves an entire subject / topic and all its cards to the Archive category.
+ */
+export function archiveEntireTopic(
+  categories: PrayerCategory[],
+  categoryName: string,
+  subjectName: string
+): { updatedCategories: PrayerCategory[]; archivedCards: PrayerCard[] } {
+  const nowIso = new Date().toISOString();
+  const normCat = normalizeName(categoryName);
+  const normSub = normalizeName(subjectName);
+  const cardsToArchive: PrayerCard[] = [];
+
+  const updatedCategories = categories.map(cat => {
+    if (normalizeName(cat.name) === normCat) {
+      const targetSub = cat.subjects.find(s => normalizeName(s.name) === normSub);
+      if (targetSub) {
+        targetSub.cards.forEach(c => {
+          cardsToArchive.push({
+            ...c,
+            archived: true,
+            userArchived: true,
+            archivedDate: nowIso,
+            originalCategory: cat.name,
+            originalSubject: targetSub.name,
+            originalTopic: c.originalTopic || targetSub.name
+          });
+        });
+      }
+
+      // Remove the subject from the active category
+      return {
+        ...cat,
+        subjects: cat.subjects.filter(s => normalizeName(s.name) !== normSub)
+      };
+    }
+    return cat;
+  });
+
+  // Prepend to Archive category
+  let archiveCat = updatedCategories.find(c => c.name.toLowerCase() === 'archive');
+  if (!archiveCat) {
+    archiveCat = {
+      name: 'Archive',
+      ordering: 999,
+      createdDate: nowIso,
+      visible: true,
+      subjects: []
+    };
+    updatedCategories.push(archiveCat);
+  }
+  archiveCat.visible = true;
+
+  let archiveSub = archiveCat.subjects.find(s => normalizeName(s.name) === normSub);
+  if (!archiveSub) {
+    archiveSub = {
+      name: subjectName,
+      ordering: archiveCat.subjects.length,
+      createdDate: nowIso,
+      cards: []
+    };
+    archiveCat.subjects.push(archiveSub);
+  }
+
+  // Prepend newly archived cards into the Archive subject
+  cardsToArchive.forEach(c => {
+    if (!archiveSub!.cards.some(existing => existing.createdDate === c.createdDate && existing.text.trim() === c.text.trim())) {
+      archiveSub!.cards.unshift(c);
+    }
+  });
+
+  return { updatedCategories, archivedCards: cardsToArchive };
+}
+
+/**
  * Adds a new card to a subject.
  */
 export function addNewCard(
@@ -325,13 +399,20 @@ export function addCardUpdate(
   const updatedCategories = categories.map(cat => {
     const updatedSubjects = cat.subjects.map(sub => {
       if (normalizeName(sub.name) === normTargetSubject) {
+        // Check if parent card is currently standalone (thread has at most 1 card)
+        const threadCards = sub.cards.filter(c => 
+          (parentCard.stackGroup && c.stackGroup === parentCard.stackGroup) ||
+          (parentCard.threadId && c.threadId === parentCard.threadId)
+        );
+        const isStandalone = threadCards.length <= 1;
+
         const updatedCards = sub.cards.map(c => {
-          if (c.createdDate === parentCard.createdDate && c.text.trim() === parentCard.text.trim()) {
+          if (c.createdDate === parentCard.createdDate) {
             return {
               ...c,
               stackGroup: stackGroupId,
               threadId,
-              archived: true
+              archived: isStandalone ? true : c.archived
             };
           }
           return c;
@@ -347,6 +428,48 @@ export function addCardUpdate(
   });
 
   return { updatedCategories, newCard };
+}
+
+/**
+ * Edits the text of an existing prayer card or sub-prayer.
+ */
+export function editCardText(
+  categories: PrayerCategory[],
+  categoryName: string,
+  subjectName: string,
+  card: PrayerCard,
+  newText: string
+): { updatedCategories: PrayerCategory[]; updatedCard: PrayerCard | null } {
+  if (!newText.trim()) return { updatedCategories: categories, updatedCard: null };
+  const normCat = normalizeName(categoryName);
+  const normSub = normalizeName(subjectName);
+  let updatedCard: PrayerCard | null = null;
+
+  const updatedCategories = categories.map(cat => {
+    if (normalizeName(cat.name) === normCat) {
+      const updatedSubjects = cat.subjects.map(sub => {
+        if (normalizeName(sub.name) === normSub) {
+          const updatedCards = sub.cards.map(c => {
+            const isMatch = c.createdDate === card.createdDate && (
+              c.text.trim() === card.text.trim() ||
+              (c.ordering === card.ordering && c.stackGroup === card.stackGroup)
+            );
+            if (isMatch) {
+              updatedCard = { ...c, text: newText.trim() };
+              return updatedCard;
+            }
+            return c;
+          });
+          return { ...sub, cards: updatedCards };
+        }
+        return sub;
+      });
+      return { ...cat, subjects: updatedSubjects };
+    }
+    return cat;
+  });
+
+  return { updatedCategories, updatedCard };
 }
 
 /**
@@ -518,7 +641,44 @@ export function undoArchiveCards(
 }
 
 /**
- * Permanently deletes a card from the Archive category altogether.
+ * Undoes an archive of an entire topic, restoring it back to its original category.
+ */
+export function undoArchiveTopic(
+  categories: PrayerCategory[],
+  categoryName: string,
+  subjectName: string,
+  archivedCards: PrayerCard[]
+): { updatedCategories: PrayerCategory[] } {
+  // First restore all cards via undoArchiveCards
+  let { updatedCategories } = undoArchiveCards(categories, subjectName, archivedCards);
+
+  // If the topic had no cards, make sure the subject exists in the target category
+  const normCat = normalizeName(categoryName);
+  const normSub = normalizeName(subjectName);
+  let targetCat = updatedCategories.find(c => normalizeName(c.name) === normCat);
+  if (targetCat) {
+    let targetSub = targetCat.subjects.find(s => normalizeName(s.name) === normSub);
+    if (!targetSub) {
+      targetCat.subjects.push({
+        name: subjectName,
+        ordering: targetCat.subjects.length,
+        createdDate: new Date().toISOString(),
+        cards: []
+      });
+    }
+  }
+
+  // Clean up empty archive subject if left behind
+  let archiveCat = updatedCategories.find(c => c.name.toLowerCase() === 'archive');
+  if (archiveCat) {
+    archiveCat.subjects = archiveCat.subjects.filter(s => normalizeName(s.name) !== normSub || s.cards.length > 0);
+  }
+
+  return { updatedCategories };
+}
+
+/**
+ * Permanently deletes a single card from the Archive category altogether.
  */
 export function deleteArchivedCard(
   categories: PrayerCategory[],
@@ -528,18 +688,16 @@ export function deleteArchivedCard(
   const normArchiveSubject = normalizeName(subjectName);
   const updatedCategories = categories.map(cat => {
     if (cat.name.toLowerCase() === 'archive') {
-      return {
-        ...cat,
-        subjects: cat.subjects.map(sub => {
-          if (normalizeName(sub.name) === normArchiveSubject) {
-            return {
-              ...sub,
-              cards: sub.cards.filter(c => !(c.createdDate === card.createdDate && c.text.trim() === card.text.trim()))
-            };
-          }
-          return sub;
-        })
-      };
+      const updatedSubjects = cat.subjects.map(sub => {
+        if (normalizeName(sub.name) === normArchiveSubject) {
+          return {
+            ...sub,
+            cards: sub.cards.filter(c => !(c.createdDate === card.createdDate && c.text.trim() === card.text.trim()))
+          };
+        }
+        return sub;
+      });
+      return { ...cat, subjects: updatedSubjects };
     }
     return cat;
   });
@@ -567,3 +725,51 @@ export function deleteArchivedSubject(
 
   return { updatedCategories };
 }
+
+/**
+ * Renames an existing topic / subject across a category.
+ */
+export function renameTopic(
+  categories: PrayerCategory[],
+  oldName: string,
+  newName: string,
+  categoryName?: string
+): { updatedCategories: PrayerCategory[]; success: boolean } {
+  const trimmed = newName.trim();
+  if (!trimmed || trimmed === oldName) {
+    return { updatedCategories: categories, success: false };
+  }
+
+  const normCat = categoryName ? normalizeName(categoryName) : null;
+  const normOld = normalizeName(oldName);
+  let changed = false;
+
+  const updatedCategories = categories.map(cat => {
+    if (normCat && normalizeName(cat.name) !== normCat) {
+      return cat;
+    }
+
+    const updatedSubjects = cat.subjects.map(sub => {
+      if (normalizeName(sub.name) === normOld) {
+        changed = true;
+        const updatedCards = sub.cards.map(c => {
+          if (c.originalTopic && normalizeName(c.originalTopic) === normOld) {
+            return { ...c, originalTopic: trimmed };
+          }
+          return c;
+        });
+        return {
+          ...sub,
+          name: trimmed,
+          cards: updatedCards
+        };
+      }
+      return sub;
+    });
+
+    return { ...cat, subjects: updatedSubjects };
+  });
+
+  return { updatedCategories, success: changed };
+}
+

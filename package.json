@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "bundle": "tauri build --bundles app --no-sign",
+    "install-app": "tauri build --bundles app --no-sign && cp -R \"src-tauri/target/release/bundle/macos/ACTS Prayer.app\" /Applications/"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

@@ -70,3 +70,4 @@ assert.ok(
 console.log(`  ${GREEN}✓${RESET} "Prayed X times" completely removed from all cards and topics in CategoryCardsView`);
 
 console.log(`\n${BOLD}${GREEN}All 4/4 Sub-Prayer Badge & Prayed Count Tests Passed (100%)!${RESET}\n`);
+

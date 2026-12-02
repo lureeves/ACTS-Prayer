@@ -46,8 +46,8 @@ assert(modalSource.includes('onContextMenu={(e) => openContextMenu'), 'Cards sho
 assert(modalSource.includes('onClick={(e) => openActionMenu'), 'Cards should have 3-dot trigger with openActionMenu');
 assert(modalSource.includes('<MoreHorizontal'), 'Cards should render 3-dot MoreHorizontal icon');
 assert(modalSource.includes('actionMenu && ('), 'Modal should render floating action menu when active');
-assert(modalSource.includes('Archive Person & All Requests'), 'Menu should provide root card archive action');
-assert(modalSource.includes('Archive This Request'), 'Menu should provide sub-card archive action');
+assert(modalSource.includes('Archive Request'), 'Menu should provide root card archive action');
+assert(modalSource.includes('Archive Sub-Request'), 'Menu should provide sub-card archive action');
 console.log('  ✓ Option C right-click and subtle 3-dot menu implemented');
 
 console.log('\n======================================================');

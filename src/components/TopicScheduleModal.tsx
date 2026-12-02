@@ -153,9 +153,9 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-inset bg-black/80 backdrop-blur-sm animate-fadeIn">
       <div 
-        className="w-full max-w-lg bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-lg max-h-full bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -501,12 +501,12 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
                   </label>
                 </div>
                 <p className="text-[11px] text-neutral-400">
-                  Choose how many cards or people you want to pray for at a time (default 5), and whether to cycle sequentially or randomly.
+                  Choose how many cards you want to pray for at a time (default 5), and whether to cycle sequentially or randomly.
                 </p>
               </div>
               {totalUnitsCount > 0 && (
                 <span className="text-[11px] font-mono text-neutral-400 bg-neutral-950/80 px-2 py-0.5 rounded-lg border border-neutral-800">
-                  {totalUnitsCount} active {totalUnitsCount === 1 ? 'person/card' : 'people/cards'}
+                  {totalUnitsCount} active {totalUnitsCount === 1 ? 'card' : 'cards'}
                 </span>
               )}
             </div>
@@ -541,10 +541,10 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-bold text-xs sm:text-sm text-indigo-300">
                   <Layers className="w-3.5 h-3.5" />
-                  Batch ({batchLimit} at a time)
+                  Batch
                 </div>
                 <p className="text-[11px] text-neutral-400 mt-1 leading-snug">
-                  Pray for a subset of cards/people, rotating or shuffling each time.
+                  Pray for a subset of cards, rotating or shuffling each time.
                 </p>
               </button>
             </div>
@@ -554,27 +554,9 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
               <div className="space-y-4 p-4 bg-neutral-950/60 border border-neutral-800/80 rounded-xl animate-fadeIn">
                 {/* Batch Count Input */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-neutral-300">
-                      Number of cards/people per session:
-                    </label>
-                    <div className="flex items-center gap-1">
-                      {[3, 5, 7, 10].map(n => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setBatchLimit(n)}
-                          className={`px-2 py-0.5 text-[11px] rounded font-mono transition-colors ${
-                            batchLimit === n
-                              ? 'bg-indigo-500 text-white font-bold shadow-sm'
-                              : 'bg-neutral-800 text-neutral-400 hover:text-neutral-200'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <label className="block text-xs font-medium text-neutral-300">
+                    Number of cards per session:
+                  </label>
 
                   <div className="flex items-center gap-2">
                     <button
@@ -600,7 +582,7 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
                       +
                     </button>
                     <span className="text-xs text-neutral-400 ml-1">
-                      out of {totalUnitsCount} active {totalUnitsCount === 1 ? 'person/card' : 'people/cards'}
+                      out of {totalUnitsCount} active {totalUnitsCount === 1 ? 'card' : 'cards'}
                     </span>
                   </div>
                 </div>
@@ -625,7 +607,7 @@ export const TopicScheduleModal: React.FC<TopicScheduleModalProps> = ({
                         Sequential
                       </div>
                       <p className="text-[11px] text-neutral-400 mt-1 leading-snug">
-                        Rotates through the list. Next session shows the next {batchLimit} people, and so forth.
+                        Rotates through the list. Next session shows the next {batchLimit} cards, and so forth.
                       </p>
                     </button>
 

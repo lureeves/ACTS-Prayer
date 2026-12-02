@@ -30,7 +30,7 @@ export const ArchiveToThanksgivingModal: React.FC<ArchiveToThanksgivingModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-inset bg-black/75 backdrop-blur-sm animate-fadeIn">
       <div className="relative w-full max-w-lg bg-neutral-900 border border-emerald-500/40 rounded-2xl shadow-2xl p-6 text-neutral-100">
         <button
           onClick={onClose}

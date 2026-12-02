@@ -96,7 +96,7 @@ runTest('4. openActionMenu toggles closed if clicked on same card trigger', () =
 runTest('5. Floating action menu contains stage-aware actions and clean dismiss handlers', () => {
   // Add Sub-prayer option for Supplication
   assert.ok(
-    modalSource.includes("currentStage === 'Supplication' && actionMenu.isRootCard"),
+    modalSource.includes("currentStage === 'Supplication'") && modalSource.includes('Add Sub-prayer'),
     'Action menu should offer Add Sub-prayer in Supplication'
   );
   assert.ok(
@@ -114,12 +114,16 @@ runTest('5. Floating action menu contains stage-aware actions and clean dismiss 
     'Archive option includes Archive Verse for Adoration'
   );
   assert.ok(
-    modalSource.includes('Archive Person & All Requests'),
-    'Archive option includes Archive Person & All Requests for root cards'
+    modalSource.includes('Archive Request'),
+    'Archive option includes Archive Request for root cards and threads'
   );
   assert.ok(
-    modalSource.includes('Archive This Request'),
-    'Archive option includes Archive This Request for subcards'
+    modalSource.includes('Archive Sub-Request'),
+    'Archive option includes Archive Sub-Request for subcards'
+  );
+  assert.ok(
+    !modalSource.match(/ref=\{actionMenuRef\}[\s\S]*?<\/div>\s*\);\s*\}\)\(\)/)?.[0].includes('Archive Topic'),
+    'Card and subcard action menu must NOT include Archive Topic'
   );
 
   // Window dismiss listeners: click, contextmenu, scroll

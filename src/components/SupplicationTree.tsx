@@ -136,7 +136,7 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
             {/* Subject Header */}
             <div
               onClick={() => toggleSubject(subject.name)}
-              className="flex items-center justify-between p-4 cursor-pointer hover:bg-neutral-800/40 select-none transition-colors"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 p-3.5 sm:p-4 cursor-pointer hover:bg-neutral-800/40 select-none transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="p-1.5 rounded-lg bg-neutral-800 text-neutral-400 shrink-0">
@@ -157,14 +157,14 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                       const priority = getSubjectPriority(subject);
                       if (priority === 'high') {
                         return (
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 flex items-center gap-1 font-semibold">
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 flex items-center gap-1 font-semibold whitespace-nowrap">
                             <ArrowUp className="w-2.5 h-2.5" /> High
                           </span>
                         );
                       }
                       if (priority === 'low') {
                         return (
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-300 border border-slate-500/30 flex items-center gap-1">
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-500/20 text-slate-300 border border-slate-500/30 flex items-center gap-1 whitespace-nowrap">
                             <ArrowDown className="w-2.5 h-2.5" /> Low
                           </span>
                         );
@@ -173,12 +173,12 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                     })()}
                   </div>
                   <p className="text-xs text-neutral-400 mt-0.5">
-                    {activeCardsCount} active requests
+                    {activeCardsCount} {activeCardsCount === 1 ? 'active request' : 'active requests'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap pl-10 sm:pl-0">
                 {/* Schedule Cadence Badge & Configuration Button */}
                 <button
                   type="button"
@@ -186,16 +186,16 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                     e.stopPropagation();
                     setSchedulingSubject(subject);
                   }}
-                  className={`text-[10px] font-mono px-2.5 py-1 rounded-full border transition-all flex items-center gap-1.5 cursor-pointer ${
+                  className={`text-[10px] font-mono px-2.5 py-1 rounded-full border transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                     subject.schedulingMode === 1
                       ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 hover:bg-amber-500/25 shadow-sm'
                       : 'bg-neutral-800 text-neutral-400 border-neutral-700/60 hover:text-neutral-200 hover:border-neutral-600'
                   }`}
                   title="Configure topic frequency & schedule"
                 >
-                  <Calendar className="w-3 h-3" />
+                  <Calendar className="w-3 h-3 shrink-0" />
                   <span>{formatSubjectSchedule(subject)}</span>
-                  <Settings2 className="w-2.5 h-2.5 opacity-60" />
+                  <Settings2 className="w-2.5 h-2.5 opacity-60 shrink-0" />
                 </button>
 
                 {onArchiveTopic && (
@@ -205,16 +205,16 @@ export const SupplicationTree: React.FC<SupplicationTreeProps> = ({
                       e.stopPropagation();
                       onArchiveTopic(subject.name);
                     }}
-                    className="text-[10px] font-mono px-2 py-1 rounded-full border border-neutral-700/60 bg-neutral-800 hover:bg-neutral-700 hover:text-amber-300 text-neutral-400 transition-all flex items-center gap-1 cursor-pointer"
+                    className="text-[10px] font-mono px-2 py-1 rounded-full border border-neutral-700/60 bg-neutral-800 hover:bg-neutral-700 hover:text-amber-300 text-neutral-400 transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap"
                     title={`Archive topic "${subject.name}" and all its requests`}
                   >
-                    <Archive className="w-3 h-3" />
+                    <Archive className="w-3 h-3 shrink-0" />
                     <span className="hidden sm:inline">Archive Topic</span>
                   </button>
                 )}
 
-                <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300 font-mono">
-                  {subject.cards.length} cards
+                <span className="text-xs px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300 font-mono whitespace-nowrap">
+                  {subject.cards.length} {subject.cards.length === 1 ? 'card' : 'cards'}
                 </span>
               </div>
             </div>

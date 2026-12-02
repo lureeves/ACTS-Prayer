@@ -195,7 +195,7 @@ export const CategoryCardsView: React.FC<CategoryCardsViewProps> = ({
                   )
                 )}
 
-                <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300">
+                <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-neutral-800 text-neutral-300 whitespace-nowrap">
                   {displayCards.length} {isArchiveCategory ? 'archived' : 'active'}
                 </span>
               </div>

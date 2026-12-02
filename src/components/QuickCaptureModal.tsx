@@ -46,8 +46,8 @@ export const QuickCaptureModal: React.FC<QuickCaptureModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn">
-      <div className="relative w-full max-w-lg bg-neutral-900 border border-neutral-700/80 rounded-2xl shadow-2xl p-6 text-neutral-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-inset bg-black/75 backdrop-blur-md animate-fadeIn">
+      <div className="relative w-full max-w-lg max-h-full overflow-y-auto bg-neutral-900 border border-neutral-700/80 rounded-2xl shadow-2xl p-6 text-neutral-100">
         <div className="flex items-center justify-between pb-4 border-b border-neutral-800">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-amber-500/10 text-amber-400 rounded-lg">

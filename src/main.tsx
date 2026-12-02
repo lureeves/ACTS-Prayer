@@ -2,7 +2,12 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { loadSettings } from './services/storage';
+import { applyTheme } from './services/theme';
 import './index.css';
+
+// Apply saved theme immediately before mount to prevent visual flash
+applyTheme(loadSettings().theme || 'dark');
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>

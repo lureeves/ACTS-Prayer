@@ -39,7 +39,7 @@ export interface PrayerSubject {
   scheduleType?: ScheduleCadenceType;
   everyNWeeks?: EveryNWeeksSchedule;
   daysOfMonth?: number[]; // e.g. [1, 15]
-  sessionCardLimit?: number; // Only surface N cards/people per prayer session
+  sessionCardLimit?: number; // Only surface N cards per prayer session
   cardSelectionMode?: 'sequential' | 'random'; // Sequential rotation (next set each time) or random
   cardRotationOffset?: number; // Tracks current offset for sequential rotation across sessions
   seenCount?: number;
@@ -63,7 +63,7 @@ export interface AppSettings {
   filePath: string;
   soundEnabled: boolean;
   supplicationTopicsLimit: number; // default 3, editable in settings
-  theme?: 'dark' | 'light' | 'sepia';
+  theme?: 'dark' | 'light' | 'system';
 }
 
 export interface DailyRotationState {

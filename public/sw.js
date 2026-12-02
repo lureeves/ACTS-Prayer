@@ -1,4 +1,4 @@
-const CACHE_NAME = 'acts-prayer-v1';
+const CACHE_NAME = 'acts-prayer-v4';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -41,6 +41,25 @@ self.addEventListener('fetch', (event) => {
   // Ignore chrome extensions or non-http
   if (!url.protocol.startsWith('http')) return;
 
+  // Network-First for HTML navigations so PWA updates take effect immediately
+  if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request).then((res) => res || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for static assets
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request).then((networkResponse) => {
@@ -51,13 +70,7 @@ self.addEventListener('fetch', (event) => {
           });
         }
         return networkResponse;
-      }).catch(() => {
-        // Fallback to cache or root index for navigation
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html') || cachedResponse;
-        }
-        return cachedResponse;
-      });
+      }).catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
     })

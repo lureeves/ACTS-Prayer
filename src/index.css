@@ -96,10 +96,10 @@ html.light,
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
 }
 
-/* Explicit top spacer for iPhone/iPad Home Screen standalone app (clears Dynamic Island) */
+/* Explicit top spacer for iPhone/iPad Home Screen standalone app (clears Dynamic Island + top blur fade) */
 html.ios-standalone .ios-standalone-spacer {
   display: block;
-  height: max(env(safe-area-inset-top, 0px), 59px);
+  height: calc(max(env(safe-area-inset-top, 0px), 59px) + 24px);
   background-color: #0a0a0a;
   margin-left: calc(max(1rem, env(safe-area-inset-left, 0px)) * -1);
   margin-right: calc(max(1rem, env(safe-area-inset-right, 0px)) * -1);
@@ -113,7 +113,7 @@ html.ios-standalone .safe-top-header {
 @media (display-mode: standalone) and (pointer: coarse) {
   .ios-standalone-spacer {
     display: block;
-    height: max(env(safe-area-inset-top, 0px), 59px);
+    height: calc(max(env(safe-area-inset-top, 0px), 59px) + 24px);
     background-color: #0a0a0a;
     margin-left: calc(max(1rem, env(safe-area-inset-left, 0px)) * -1);
     margin-right: calc(max(1rem, env(safe-area-inset-right, 0px)) * -1);
